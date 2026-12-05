@@ -1,0 +1,257 @@
+/* Kang Design — workflow = prompt yang "dibekukan".
+   Tiap workflow berisi formulir sederhana dan resep prompt yang sudah jadi,
+   jadi kamu tidak perlu menulis prompt dari awal. */
+(function () {
+  'use strict';
+
+  const RATIOS = {
+    '1:1': [1024, 1024], '3:4': [960, 1280], '4:5': [1024, 1280], '9:16': [864, 1536], '16:9': [1536, 864]
+  };
+
+  const BACKGROUNDS = {
+    putih: 'pure seamless white background (#ffffff), clean e-commerce catalog style, soft natural contact shadow under the product',
+    abu: 'soft light-grey studio sweep background with a gentle gradient, premium catalog look',
+    kayu: 'warm light wooden floor with a small green potted plant softly blurred in the background, cozy lifestyle feel',
+    pantai: 'fine golden beach sand with soft sunlight and a hint of turquoise sea blurred in the background, summer vibe',
+    batu: 'smooth river stones with a little splash of clear water, fresh outdoor feel',
+    kaki: 'worn on the feet of a young Indonesian person walking on a clean city sidewalk, shot at ground level, natural daylight, only feet and ankles visible',
+    warna: 'bold solid colour background matching the brand colours, with a simple geometric podium, modern pop style'
+  };
+
+  function brand() {
+    const b = window.APP.brand();
+    const bits = [];
+    if (b.name) bits.push('Nama brand: ' + b.name);
+    if (b.product) bits.push('Produk: ' + b.product);
+    if (b.target) bits.push('Target pembeli: ' + b.target);
+    if (b.style) bits.push('Gaya visual: ' + b.style);
+    if (b.colors) bits.push('Warna brand: ' + b.colors);
+    bits.push('Gaya bahasa: ' + (b.tone || 'santai, akrab'));
+    return bits.join('\n');
+  }
+
+  /* --- Analisis foto produk (dipakai semua workflow) --- */
+  async function analyzeProduct(ctx, photo, notes) {
+    ctx.step('Menganalisis foto produk');
+    try {
+      const r = await AI.run('vision', {
+        json: true, temperature: 0.2, images: [photo.dataUrl],
+        prompt: 'You are a footwear product photographer. Look at this product photo and answer in JSON with keys: ' +
+          '"name_id" (short Indonesian product name), "type" (e.g. flip-flop, slide sandal, sneaker), "colors", "material", ' +
+          '"details" (straps, logo, sole pattern, texture), "description_en" (one precise English sentence describing the product so an image model can redraw it faithfully). ' +
+          (notes ? 'Extra info from the seller: ' + notes : '')
+      }, ctx.log);
+      return r.data;
+    } catch (e) {
+      ctx.log('Analisis foto gagal, pakai deskripsi dari kamu saja', 'err');
+      return { name_id: 'produk', description_en: notes || 'a pair of sandals', type: 'sandal' };
+    }
+  }
+
+  /* --- Edit pakai foto asli; kalau gagal, buat ulang dari deskripsi --- */
+  async function editOrGenerate(ctx, prompt, images, size, fallbackPrompt) {
+    const [w, h] = size;
+    if (images && images.length) {
+      try {
+        const r = await AI.run('edit', { prompt, images, w, h }, ctx.log);
+        return Object.assign(r, { faithful: true });
+      } catch (e) {
+        ctx.log('Edit foto asli belum bisa, membuat gambar baru dari deskripsi produk (kemiripan lebih rendah)', 'err');
+      }
+    }
+    const r = await AI.run('image', { prompt: fallbackPrompt || prompt, w, h }, ctx.log);
+    return Object.assign(r, { faithful: false });
+  }
+
+  /* ================= WORKFLOW 1: Foto produk marketplace ================= */
+  const W1 = {
+    id: 'marketplace',
+    title: 'Foto produk marketplace',
+    desc: 'Foto produk rapi untuk Shopee, Tokopedia, TikTok Shop. Background diganti, produk tetap sama.',
+    art: 'studio',
+    fields: [
+      { id: 'photo', type: 'photos', label: 'Foto produk (boleh foto HP biasa)', max: 1, required: true },
+      { id: 'bg', type: 'seg', label: 'Background', options: [['putih', 'Putih polos'], ['abu', 'Studio abu'], ['kayu', 'Lantai kayu'], ['pantai', 'Pantai'], ['batu', 'Batu & air'], ['kaki', 'Dipakai model'], ['warna', 'Warna brand'], ['custom', 'Tulis sendiri']], value: 'putih' },
+      { id: 'custom', type: 'text', label: 'Background tulis sendiri (jika pilih "Tulis sendiri")', placeholder: 'contoh: di atas handuk pantai bergaris biru' },
+      { id: 'ratio', type: 'seg', label: 'Ukuran', options: [['1:1', '1:1 marketplace'], ['3:4', '3:4'], ['9:16', '9:16 story']], value: '1:1' },
+      { id: 'n', type: 'seg', label: 'Jumlah variasi', options: [['1', '1'], ['2', '2'], ['3', '3']], value: '2' },
+      { id: 'notes', type: 'textarea', label: 'Catatan (opsional)', placeholder: 'contoh: sandal karet hitam, logo putih di tali, sol bergerigi' }
+    ],
+    async run(v, ctx) {
+      const photo = v.photo[0];
+      const info = await analyzeProduct(ctx, photo, v.notes);
+      const bg = v.bg === 'custom' ? (v.custom || BACKGROUNDS.putih) : BACKGROUNDS[v.bg];
+      const size = RATIOS[v.ratio];
+      const prompt = 'Professional e-commerce product photo of this exact product: ' + info.description_en + '. ' +
+        'Keep the product IDENTICAL to the input photo: same shape, colours, straps, logo, texture and sole. Do not redesign it. ' +
+        'Remove the original background and place the product on: ' + bg + '. ' +
+        'Soft diffused studio lighting, realistic shadow, tack-sharp focus, true-to-life colours, product centred with comfortable margin, ' +
+        v.ratio + ' framing. No text, no watermark, no extra products.';
+      const n = +v.n;
+      for (let i = 0; i < n; i++) {
+        ctx.step('Membuat foto ' + (i + 1) + ' dari ' + n);
+        const angle = ['', ' Slight three-quarter angle.', ' Top-down flat lay angle.'][i] || '';
+        const r = await editOrGenerate(ctx, prompt + angle, [photo.blob], size);
+        await ctx.addImage(r.blob, W1.title + ' · ' + (info.name_id || ''), r);
+      }
+    }
+  };
+
+  /* ================= WORKFLOW 2: Samakan dengan referensi ================= */
+  const W2 = {
+    id: 'reference',
+    title: 'Samakan dengan foto referensi',
+    desc: 'Unggah foto produkmu dan foto referensi yang kamu suka. AI meniru gayanya ke produkmu.',
+    art: 'ref',
+    fields: [
+      { id: 'photo', type: 'photos', label: 'Foto produkmu', max: 1, required: true },
+      { id: 'refs', type: 'photos', label: 'Foto referensi gaya (1–4)', max: 4, required: true },
+      { id: 'copy', type: 'checks', label: 'Yang ditiru dari referensi', options: [['background', 'Background & lokasi'], ['lighting', 'Pencahayaan'], ['composition', 'Angle & komposisi'], ['color', 'Warna & mood'], ['props', 'Properti/aksesoris'], ['model', 'Model / pose']], value: ['background', 'lighting', 'composition', 'color', 'props'] },
+      { id: 'ratio', type: 'seg', label: 'Ukuran', options: [['1:1', '1:1'], ['4:5', '4:5 feed'], ['9:16', '9:16 story']], value: '4:5' },
+      { id: 'n', type: 'seg', label: 'Jumlah variasi', options: [['1', '1'], ['2', '2'], ['3', '3']], value: '2' },
+      { id: 'notes', type: 'textarea', label: 'Catatan tambahan (opsional)', placeholder: 'contoh: buat lebih cerah, jangan ada orang' }
+    ],
+    async run(v, ctx) {
+      const photo = v.photo[0];
+      const info = await analyzeProduct(ctx, photo, '');
+      ctx.step('Membaca gaya foto referensi');
+      let style;
+      try {
+        const r = await AI.run('vision', {
+          json: true, temperature: 0.3, images: v.refs.map((x) => x.dataUrl),
+          prompt: 'These are style reference photos for a product shoot. Ignore the products in them; analyse only the visual style. Answer in JSON with keys: ' +
+            '"summary_id" (2 short Indonesian sentences describing the style for the seller), "background", "lighting", "composition" (camera angle, distance, framing), ' +
+            '"color" (palette and colour grading), "props", "model" (people/pose if any, else "none"), "mood".'
+        }, ctx.log);
+        style = r.data;
+        ctx.text('Gaya yang ditiru', style.summary_id || '');
+      } catch (e) {
+        ctx.log('Analisis referensi gagal, AI edit akan membaca referensi langsung', 'err');
+        style = {};
+      }
+      const pick = (v.copy || []).map((k) => style[k] ? k + ': ' + style[k] : '').filter(Boolean).join('; ');
+      const prompt = 'Image 1 is the PRODUCT. The other images are STYLE REFERENCES only. ' +
+        'Create a new photo of the exact product from image 1 (' + info.description_en + '), keeping its shape, colours, straps, logo and texture identical. ' +
+        'Match the references in: ' + ((v.copy || []).join(', ') || 'overall style') + '. ' + (pick ? 'Style details: ' + pick + '. ' : '') +
+        'Do NOT copy the products shown in the references. Photorealistic, high detail, ' + v.ratio + ' framing, no text, no watermark. ' + (v.notes || '');
+      const fallback = 'Photo of ' + info.description_en + '. ' + (pick || '') + '. Photorealistic, high detail, no text.';
+      const size = RATIOS[v.ratio];
+      const n = +v.n;
+      for (let i = 0; i < n; i++) {
+        ctx.step('Membuat foto ' + (i + 1) + ' dari ' + n);
+        const r = await editOrGenerate(ctx, prompt, [photo.blob].concat(v.refs.map((x) => x.blob)), size, fallback);
+        await ctx.addImage(r.blob, W2.title, r);
+      }
+    }
+  };
+
+  /* ================= WORKFLOW 3: Karosel IG / TikTok ================= */
+  const W3 = {
+    id: 'carousel',
+    title: 'Karosel Instagram & TikTok',
+    desc: 'Ide konten, teks tiap slide, caption, hashtag, dan gambar slide yang siap posting.',
+    art: 'carousel',
+    fields: [
+      { id: 'photo', type: 'photos', label: 'Foto produk (disarankan)', max: 1 },
+      { id: 'goal', type: 'seg', label: 'Tujuan konten', options: [['promo', 'Promo / diskon'], ['launch', 'Produk baru'], ['edu', 'Edukasi / tips'], ['why', 'Kenapa pilih kami'], ['ootd', 'Lookbook / OOTD']], value: 'promo' },
+      { id: 'ratio', type: 'seg', label: 'Platform', options: [['4:5', 'Instagram 4:5'], ['3:4', 'TikTok foto 3:4'], ['1:1', 'Kotak 1:1']], value: '4:5' },
+      { id: 'count', type: 'seg', label: 'Jumlah slide', options: [['3', '3'], ['5', '5'], ['7', '7']], value: '5' },
+      { id: 'info', type: 'textarea', label: 'Info penting', placeholder: 'contoh: harga 49rb, diskon 20% sampai Minggu, anti licin, ringan, tersedia 5 warna', required: true },
+      { id: 'overlay', type: 'checks', label: 'Teks di gambar', options: [['on', 'Tempel judul & teks di setiap slide']], value: ['on'] }
+    ],
+    async run(v, ctx) {
+      const photo = v.photo[0];
+      const info = photo ? await analyzeProduct(ctx, photo, v.info) : { description_en: 'stylish sandals', name_id: 'sandal' };
+      const goals = { promo: 'promo/diskon yang bikin orang segera beli', launch: 'pengenalan produk baru', edu: 'edukasi/tips seputar sandal (cara memilih, merawat, padu padan)', why: 'alasan memilih brand ini dibanding yang lain', ootd: 'inspirasi gaya/OOTD memakai sandal ini' };
+      ctx.step('Menyusun ide & teks karosel');
+      const r = await AI.run('text', {
+        json: true,
+        system: 'Kamu copywriter media sosial untuk brand sandal lokal Indonesia. Tulis dalam Bahasa Indonesia yang natural. Jawab hanya JSON.',
+        prompt: brand() + '\nProduk: ' + (info.name_id || '') + ' — ' + (info.description_en || '') + '\nInfo: ' + v.info +
+          '\nBuat karosel ' + v.count + ' slide dengan tujuan: ' + goals[v.goal] + '. Slide 1 harus hook kuat yang bikin berhenti scroll, slide terakhir ajakan bertindak.' +
+          '\nFormat JSON: {"slides":[{"headline":"maks 7 kata","body":"maks 18 kata","visual_en":"English description of the photo for this slide, featuring the product, no text in image"}],"caption":"caption 2-4 kalimat dengan emoji secukupnya","hashtags":["10 hashtag relevan Indonesia"],"cta":"ajakan singkat"}'
+      }, ctx.log);
+      const plan = r.data;
+      const slides = (plan.slides || []).slice(0, +v.count);
+      const size = RATIOS[v.ratio];
+      const items = [];
+      for (let i = 0; i < slides.length; i++) {
+        const s = slides[i];
+        ctx.step('Membuat gambar slide ' + (i + 1) + ' dari ' + slides.length);
+        const prompt = (photo ? 'Use the exact product from the input photo (' + info.description_en + '), keep its design identical. ' : '') +
+          s.visual_en + '. Social media photo, ' + (window.APP.brand().style || 'bright, clean, modern') + ' style, leave calm empty space at the top for text, photorealistic, no text, no watermark.';
+        const res = await editOrGenerate(ctx, prompt, photo ? [photo.blob] : null, size, s.visual_en + ', featuring ' + info.description_en + ', photorealistic, empty space at top, no text');
+        let blob = res.blob;
+        if ((v.overlay || []).includes('on')) blob = await window.APP.overlayText(blob, size, s.headline, s.body, i, slides.length);
+        items.push({ blob, title: 'Slide ' + (i + 1) + ': ' + s.headline, meta: res });
+      }
+      await ctx.addCarousel(items);
+      const tags = (plan.hashtags || []).map((t) => (t.startsWith('#') ? t : '#' + t)).join(' ');
+      ctx.text('Caption', (plan.caption || '') + '\n\n' + (plan.cta || '') + '\n\n' + tags);
+      ctx.text('Teks per slide', slides.map((s, i) => (i + 1) + '. ' + s.headline + '\n   ' + s.body).join('\n'));
+    }
+  };
+
+  /* ================= WORKFLOW 4: Video komersial ================= */
+  const W4 = {
+    id: 'video',
+    title: 'Video komersial pendek',
+    desc: 'Skrip, storyboard, voice over, lalu video untuk Reels/TikTok. Ada mode video gratis yang selalu jalan.',
+    art: 'video',
+    fields: [
+      { id: 'photo', type: 'photos', label: 'Foto produk', max: 1, required: true },
+      { id: 'goal', type: 'seg', label: 'Tujuan', options: [['promo', 'Promo'], ['launch', 'Produk baru'], ['story', 'Storytelling brand'], ['feature', 'Pamer keunggulan']], value: 'promo' },
+      { id: 'dur', type: 'seg', label: 'Durasi', options: [['8', '8 detik'], ['15', '15 detik'], ['30', '30 detik']], value: '15' },
+      { id: 'ratio', type: 'seg', label: 'Format', options: [['9:16', '9:16 Reels/TikTok'], ['1:1', '1:1'], ['16:9', '16:9 YouTube']], value: '9:16' },
+      { id: 'info', type: 'textarea', label: 'Pesan utama', placeholder: 'contoh: sandal anti licin buat musim hujan, harga 59rb, gratis ongkir', required: true },
+      { id: 'mode', type: 'seg', label: 'Hasil', options: [['slideshow', 'Video gratis (slideshow AI)'], ['ai', 'Video AI (eksperimen)'], ['script', 'Skrip saja']], value: 'slideshow' }
+    ],
+    async run(v, ctx) {
+      const photo = v.photo[0];
+      const info = await analyzeProduct(ctx, photo, v.info);
+      const scenesN = v.dur === '8' ? 3 : v.dur === '15' ? 4 : 6;
+      ctx.step('Menulis skrip & storyboard');
+      const r = await AI.run('text', {
+        json: true,
+        system: 'Kamu sutradara iklan pendek untuk TikTok/Reels brand sandal lokal Indonesia. Bahasa Indonesia natural. Jawab hanya JSON.',
+        prompt: brand() + '\nProduk: ' + (info.name_id || '') + ' — ' + info.description_en + '\nPesan utama: ' + v.info +
+          '\nTujuan: ' + v.goal + '. Durasi total ' + v.dur + ' detik, ' + scenesN + ' scene, format ' + v.ratio + '. 2 detik pertama harus hook kuat.' +
+          '\nFormat JSON: {"title":"judul","hook":"kalimat hook","scenes":[{"seconds":angka,"shot_en":"English visual description of the shot featuring the product, cinematic, no text","on_screen_text":"teks di layar maks 6 kata","voiceover":"narasi singkat"}],' +
+          '"caption":"caption posting","hashtags":["8 hashtag"],"music":"saran jenis musik","video_prompt_en":"one English prompt (max 70 words) for an AI video model describing the whole ad clip with camera motion"}'
+      }, ctx.log);
+      const plan = r.data;
+      const scenes = (plan.scenes || []).slice(0, scenesN);
+      ctx.board(plan, scenes);
+      const vo = scenes.map((s, i) => 'Scene ' + (i + 1) + ' (' + s.seconds + ' dtk)\nTeks layar: ' + s.on_screen_text + '\nVoice over: ' + s.voiceover).join('\n\n');
+      ctx.text('Skrip voice over', 'Hook: ' + (plan.hook || '') + '\n\n' + vo + '\n\nMusik: ' + (plan.music || ''));
+      ctx.text('Caption', (plan.caption || '') + '\n\n' + (plan.hashtags || []).map((t) => (t.startsWith('#') ? t : '#' + t)).join(' '));
+      if (v.mode === 'script') return;
+
+      if (v.mode === 'ai') {
+        ctx.step('Membuat video AI (bisa 1–5 menit)');
+        try {
+          const vr = await AI.run('video', { prompt: plan.video_prompt_en + ' Product: ' + info.description_en, duration: Math.min(10, +v.dur), aspect: v.ratio }, ctx.log);
+          await ctx.addVideo(vr.blob, 'Video AI · ' + (plan.title || ''), vr);
+          return;
+        } catch (e) {
+          ctx.log('Video AI belum bisa (' + e.message + '). Lanjut buat video slideshow gratis.', 'err');
+        }
+      }
+
+      const size = RATIOS[v.ratio];
+      const frames = [];
+      for (let i = 0; i < scenes.length; i++) {
+        ctx.step('Membuat gambar scene ' + (i + 1) + ' dari ' + scenes.length);
+        const s = scenes[i];
+        const res = await editOrGenerate(ctx, 'Use the exact product from the input photo (' + info.description_en + '), keep its design identical. ' + s.shot_en + '. Cinematic commercial still, photorealistic, no text.', [photo.blob], size, s.shot_en + ', featuring ' + info.description_en + ', cinematic, photorealistic, no text');
+        frames.push({ blob: res.blob, text: s.on_screen_text, seconds: Math.max(1.5, +s.seconds || (+v.dur / scenes.length)) });
+      }
+      ctx.step('Merender video di HP-mu');
+      const vid = await window.APP.renderSlideshow(frames, size, window.APP.brand().name || '', ctx.progress);
+      await ctx.addVideo(vid, 'Video slideshow · ' + (plan.title || ''), { provider: 'Render di perangkat' });
+    }
+  };
+
+  window.WORKFLOWS = [W1, W2, W3, W4];
+  window.WF_RATIOS = RATIOS;
+})();

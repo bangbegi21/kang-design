@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Kang Design</title>
+<meta name="theme-color" content="#ffc72c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Kang Design">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="icons/favicon.png" alt=""><span>Kang Design</span></div>
+  <button class="chip" id="statusChip" data-go="settings">Cek AI</button>
+</header>
+
+<main>
+  <!-- BERANDA -->
+  <section class="view" id="v-home">
+    <div class="hero">
+      <h1>Desainer AI untuk brand sandalmu</h1>
+      <p>Pilih workflow, unggah foto produk, sisanya dikerjakan AI. Kalau satu AI gagal, otomatis pindah ke AI cadangan.</p>
+    </div>
+    <div class="wf-grid" id="wfGrid"></div>
+    <div class="note" id="setupNote" hidden>
+      <b>Langkah pertama:</b> isi minimal satu API key gratis di <a href="#settings">Pengaturan</a>. Tanpa key, app tetap jalan memakai jalur gratis tanpa daftar, tapi lebih lambat dan ada logo kecil.
+    </div>
+  </section>
+
+  <!-- WORKFLOW RUNNER -->
+  <section class="view" id="v-run" hidden>
+    <button class="back" data-go="home">‹ Kembali</button>
+    <h2 id="runTitle"></h2>
+    <p class="muted" id="runDesc"></p>
+    <form id="runForm" class="form"></form>
+    <div id="runLog" class="log" hidden></div>
+    <div id="runOut" class="out"></div>
+  </section>
+
+  <!-- HASIL -->
+  <section class="view" id="v-results" hidden>
+    <h2>Hasil tersimpan</h2>
+    <p class="muted">Tersimpan di HP ini saja. Ketuk untuk simpan ke Foto atau bagikan.</p>
+    <div class="gallery" id="gallery"></div>
+  </section>
+
+  <!-- PENGATURAN -->
+  <section class="view" id="v-settings" hidden>
+    <h2>Pengaturan</h2>
+
+    <h3>Profil brand</h3>
+    <p class="muted">Dipakai di semua workflow supaya hasilnya konsisten.</p>
+    <div class="form" id="brandForm">
+      <label>Nama brand<input id="b_name" placeholder="contoh: Langkah Kita"></label>
+      <label>Produk utama<input id="b_product" placeholder="contoh: sandal jepit karet, sandal slide pria"></label>
+      <label>Target pembeli<input id="b_target" placeholder="contoh: anak muda 18-30, suka gaya santai"></label>
+      <label>Gaya visual<input id="b_style" placeholder="contoh: minimalis, cerah, nuansa pantai"></label>
+      <label>Warna brand<input id="b_colors" placeholder="contoh: kuning, hitam, putih"></label>
+      <label>Gaya bahasa<select id="b_tone">
+        <option value="santai, akrab, gaul tapi sopan">Santai & akrab</option>
+        <option value="profesional dan meyakinkan">Profesional</option>
+        <option value="lucu, playful, banyak jokes ringan">Lucu & playful</option>
+        <option value="premium, elegan, singkat">Premium & elegan</option>
+      </select></label>
+    </div>
+
+    <h3>API key (gratis)</h3>
+    <p class="muted">Key disimpan hanya di HP ini, tidak dikirim ke mana pun selain ke penyedia AI-nya.</p>
+    <div class="keys" id="keys"></div>
+
+    <h3>Opsi lanjutan</h3>
+    <div class="form">
+      <label class="row"><input type="checkbox" id="o_paid"> Izinkan model berbayar Pollinations (pakai saldo pollen) bila model gratis gagal</label>
+      <label>Model Gemini (urutan cadangan)<input id="o_gem" spellcheck="false"></label>
+      <label>Model Groq (urutan cadangan)<input id="o_groq" spellcheck="false"></label>
+    </div>
+    <button class="btn ghost" id="resetModels" type="button">Kembalikan model default</button>
+
+    <h3>Pasang di iPhone</h3>
+    <p class="muted">Buka app ini di Safari, ketuk tombol Bagikan, lalu pilih <b>Tambahkan ke Layar Utama</b>.</p>
+  </section>
+</main>
+
+<nav class="tabs">
+  <button data-go="home" class="on"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Beranda</button>
+  <button data-go="results"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 15l5-5 4 4 3-3 4 4"/></svg>Hasil</button>
+  <button data-go="settings"><svg viewBox="0 0 24 24"><path d="M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM19 12l2-1-2-4-2 .5-1.5-1L15 4h-4l-.5 2.5-1.5 1L7 7 5 11l2 1v0l-2 1 2 4 2-.5 1.5 1L11 20h4l.5-2.5 1.5-1 2 .5 2-4z"/></svg>Pengaturan</button>
+</nav>
+
+<div class="viewer" id="viewer" hidden>
+  <div class="viewer-in">
+    <div id="viewerMedia"></div>
+    <div class="viewer-actions">
+      <button class="btn" id="vShare">Simpan / Bagikan</button>
+      <a class="btn ghost" id="vDownload" download>Unduh</a>
+      <button class="btn ghost" id="vDelete">Hapus</button>
+      <button class="btn ghost" id="vClose">Tutup</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="providers.js"></script>
+<script src="workflows.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
