@@ -54,7 +54,8 @@
   }
 
   /* --- Edit pakai foto asli; kalau gagal, buat ulang dari deskripsi --- */
-  async function editOrGenerate(ctx, prompt, images, size, fallbackPrompt) {
+  // strict = foto katalog: kalau edit foto asli gagal, berhenti dan tanya dulu (tidak diam-diam membuat ulang produk dari teks).
+  async function editOrGenerate(ctx, prompt, images, size, fallbackPrompt, strict) {
     const [w, h] = size;
     if (images && images.length) {
       try {
@@ -62,6 +63,11 @@
         return Object.assign(r, { faithful: true });
       } catch (e) {
         const [why, tip] = e.message.split('. Solusi: ');
+        if (strict && !ctx.allowRecreate) {
+          if (tip) ctx.log('💡 Saran: ' + tip, 'step');
+          const err = new Error('edit foto asli gagal (' + why + '). Produk TIDAK dibuat ulang dari teks supaya tidak berbeda dari aslinya. Coba lagi nanti, atau pilih "Tetap buat dari deskripsi" (produk bisa sedikit berbeda).');
+          err.needRecreate = true; throw err;
+        }
         ctx.log('Edit foto asli belum bisa (' + why + '). Membuat gambar baru dari deskripsi produk (kemiripan lebih rendah)', 'err');
         if (tip && !ctx.tipShown) { ctx.tipShown = true; ctx.log('💡 Saran: ' + tip, 'step'); }
       }
@@ -71,7 +77,20 @@
   }
 
   /* --- Pola 2 langkah: plan() menyusun rencana yang bisa kamu edit, make() membuat hasil dari rencana itu --- */
-  const RULES_PRODUCT = (n) => angleNote(n) + 'The product in the final image must be IDENTICAL to the product photo(s): same shape, colours, straps, logo, sole and texture. Do not redesign it. ';
+  // Kunci identitas produk: bagian yang TIDAK boleh berubah, dipisah dari arahan kreatif (background, cahaya, angle, orang).
+  const PRODUCT_LOCK = (n, desc) => angleNote(n) + 'NON-NEGOTIABLE PRODUCT IDENTITY: the product must be the exact same product as in the product photo(s)' + (desc ? ' (' + desc + ')' : '') + '. ' +
+    'Do NOT change: shape and geometry, proportions and size relative to the foot, original colours, logo design and logo placement, number and position of straps, sole and outsole construction and pattern, materials and textures, stitching and structural details. ' +
+    'Do not add, remove or redesign any part of the product. ONLY the environment, background, lighting, shadows, camera angle, composition, people and styling may change, as described below. ';
+  // Satu sumber deskripsi produk: teks "Detail produk" di rencana. Kalau kamu mengeditnya, deskripsi lama hasil analisis tidak dipakai lagi.
+  function productText(plan, vals, key) {
+    const orig = ((plan.fields.find((f) => f.id === key) || {}).value || '').trim();
+    const cur = (vals[key] || '').trim();
+    const en = (plan.info && plan.info.description_en) || '';
+    if (!cur) return en;
+    if (cur === orig && en) return en + ' / ' + cur;
+    return 'seller-corrected description in Indonesian, this is the truth and overrides anything else: ' + cur;
+  }
+  const productField = (info) => ({ id: 'product', label: 'Detail produk (harus sama persis, edit kalau ada yang salah)', value: info.description_id || info.description_en || '' });
   const RULES_CONSIST = 'Follow the plan below exactly; the plan was approved by the seller and overrides anything else. Keep everything consistent: clothing and hairstyle must match the person\'s gender and age. ';
   const planBlock = (vals, keys) => 'PLAN (written in Indonesian, follow it exactly):\n' + keys.filter(([k]) => vals[k]).map(([k, l]) => '- ' + l + ': ' + vals[k]).join('\n') + '\n';
   const NOTE_RULE = (notes) => notes ? 'CATATAN PENJUAL (prioritas tertinggi, menang atas apa pun yang terlihat di foto contoh): "' + notes + '". ' : '';
@@ -110,7 +129,7 @@
       const info = await analyzeProduct(ctx, v.photo, v.notes);
       const refs = v.refs || [];
       const bgText = v.bg === 'custom' ? (v.custom || BG_ID.putih) : v.bg === 'ikut' ? (refs.length ? '' : BG_ID.putih) : BG_ID[v.bg];
-      const fields = [{ id: 'product', label: 'Detail produk (harus sama persis)', value: info.description_id || info.description_en || '' }];
+      const fields = [productField(info)];
       let shots = [];
       if (refs.length) {
         ctx.step('Membaca ' + refs.length + ' foto contoh format marketplace');
@@ -140,10 +159,10 @@
         const ref = plan.useRefs ? v.refs[i] : null;
         const intro = ref ? (np > 1 ? 'Images 1-' + np + ' show THE PRODUCT from different sides. ' : 'Image 1 is THE PRODUCT. ') +
           'The LAST image is a LAYOUT REFERENCE from a marketplace listing: copy its composition, product count and orientation, placement in the frame, camera height and angle, background, lighting and shadows as closely as possible, but REPLACE its product with THE PRODUCT. Never copy any text, logo, watermark or the reference product itself. ' : '';
-        const prompt = intro + RULES_PRODUCT(np) + RULES_CONSIST + 'Professional e-commerce product photo (' + (plan.info.description_en || '') + '). ' +
-          planBlock(Object.assign({}, vals, { shot: vals['shot' + i] }), [['product', 'Produk'], ['shot', 'Format foto ini'], ['bg', 'Background'], ['light', 'Pencahayaan'], ['notes', 'Catatan']]) +
+        const prompt = intro + PRODUCT_LOCK(np, productText(plan, vals, 'product')) + RULES_CONSIST + 'Professional e-commerce product photo. ' +
+          planBlock(Object.assign({}, vals, { shot: vals['shot' + i] }), [['shot', 'Format foto ini'], ['bg', 'Background'], ['light', 'Pencahayaan'], ['notes', 'Catatan']]) +
           'Tack-sharp, true-to-life colours, ' + v.ratio + ' framing. No text, no watermark, no extra products.';
-        const r = await editOrGenerate(ctx, prompt, ref ? pb.concat([ref.blob]) : pb, size);
+        const r = await editOrGenerate(ctx, prompt, ref ? pb.concat([ref.blob]) : pb, size, null, true);
         await ctx.addImage(r.blob, W1.title + ' ' + (i + 1) + ' · ' + (plan.info.name_id || ''), r);
       }
     }
@@ -197,7 +216,7 @@
           { id: 'kamera', label: 'Angle kamera & komposisi', value: p.kamera || '' },
           { id: 'warna', label: 'Warna & mood', value: p.warna_mood || '' },
           { id: 'properti', label: 'Properti', value: p.properti || '' },
-          { id: 'produk', label: 'Detail produk (harus sama persis)', value: info.description_id || info.description_en || '' }
+          productField(info)
         ]
       };
     },
@@ -207,15 +226,15 @@
       const noPeople = /^tanpa orang/i.test(vals.orang || '') || v.people === 'none';
       const intro = (np > 1 ? 'Images 1-' + np + ' show the PRODUCT from different sides' : 'Image 1 is the PRODUCT') +
         (sendRefs ? '; the last ' + v.refs.length + ' image(s) are MOOD REFERENCES only: take inspiration, create a NEW photo, never copy the people or footwear in them. ' : '. ');
-      const base = intro + RULES_PRODUCT(np) + RULES_CONSIST + 'Photorealistic promotional photo (' + (plan.info.description_en || '') + '). ' +
+      const base = intro + PRODUCT_LOCK(np, productText(plan, vals, 'product')) + RULES_CONSIST + 'Photorealistic promotional photo. ' +
         (noPeople ? 'No people in the photo. ' : 'The person wears THE PRODUCT on their feet, clearly visible and in sharp focus. Wholesome, age-appropriate, fully clothed. ') +
-        planBlock(vals, [['orang', 'Orang'], ['pose', 'Pose'], ['pakaian', 'Pakaian'], ['tempat', 'Tempat'], ['cahaya', 'Cahaya'], ['kamera', 'Kamera'], ['warna', 'Warna & mood'], ['properti', 'Properti'], ['produk', 'Produk']]) +
+        planBlock(vals, [['orang', 'Orang'], ['pose', 'Pose'], ['pakaian', 'Pakaian'], ['tempat', 'Tempat'], ['cahaya', 'Cahaya'], ['kamera', 'Kamera'], ['warna', 'Warna & mood'], ['properti', 'Properti']]) +
         'Professional commercial photography, ' + v.ratio + ' framing, no text, no watermark.';
       const variations = ['', ' Variation: slightly different camera angle and pose.', ' Variation: closer shot that highlights the product on the feet.'];
       const size = RATIOS[v.ratio], n = +v.n;
       for (let i = 0; i < n; i++) {
         ctx.step('Membuat foto ' + (i + 1) + ' dari ' + n);
-        const r = await editOrGenerate(ctx, base + (variations[i] || ''), pb.concat(sendRefs ? v.refs.map((x) => x.blob) : []), size);
+        const r = await editOrGenerate(ctx, base + (variations[i] || ''), pb.concat(sendRefs ? v.refs.map((x) => x.blob) : []), size, null, true);
         await ctx.addImage(r.blob, W2.title, r);
       }
     }
@@ -253,7 +272,7 @@
       const p = r.data || {};
       const slides = (p.slides || []).slice(0, +v.count);
       if (!slides.length) throw new Error('AI tidak mengirim isi slide. Coba buat rencana lagi.');
-      const fields = [];
+      const fields = photo ? [productField(info)] : [];
       slides.forEach((s, i) => {
         fields.push({ id: 'h' + i, label: 'Slide ' + (i + 1) + ' · judul', value: s.headline || '', group: true });
         fields.push({ id: 'b' + i, label: 'Slide ' + (i + 1) + ' · teks', value: s.body || '' });
@@ -268,8 +287,8 @@
       const items = []; let failMsg = '';
       for (let i = 0; i < plan.count; i++) {
         ctx.step('Membuat gambar slide ' + (i + 1) + ' dari ' + plan.count);
-        const prompt = (photo ? RULES_PRODUCT(pb.length) : '') + RULES_CONSIST + 'Social media photo for slide ' + (i + 1) + '. ' +
-          planBlock(vals, [['v' + i, 'Isi foto']]) + 'Product: ' + (plan.info.description_en || '') + '. Style: ' + (window.APP.brand().style || 'bright, clean, modern') +
+        const prompt = (photo ? PRODUCT_LOCK(pb.length, productText(plan, vals, 'product')) : 'Product: ' + (plan.info.description_en || '') + '. ') + RULES_CONSIST + 'Social media photo for slide ' + (i + 1) + '. ' +
+          planBlock(vals, [['v' + i, 'Isi foto']]) + 'Style: ' + (window.APP.brand().style || 'bright, clean, modern') +
           '. Leave calm empty space at the top for text, photorealistic, no text, no watermark.';
         try {
           const res = await editOrGenerate(ctx, prompt, photo ? pb : null, size);
@@ -316,18 +335,29 @@
       const info = await analyzeProduct(ctx, v.photo, v.info);
       const total = +v.dur, n = SCENES_FOR[v.dur] || 4, per = total / n;
       ctx.step('Menulis skrip & storyboard');
-      const r = await AI.run('text', {
+      const req = {
         json: true,
         system: 'Kamu sutradara iklan pendek untuk TikTok/Reels brand sandal lokal Indonesia. Bahasa Indonesia natural. Jawab hanya JSON.',
         prompt: brand() + '\nProduk: ' + (info.name_id || '') + ' — ' + (info.description_id || info.description_en) + '\nPesan utama & catatan penjual (wajib diikuti, termasuk detail model): ' + v.info +
-          '\nTujuan: ' + v.goal + '. Durasi total ' + total + ' detik, tepat ' + n + ' scene masing-masing ±' + per.toFixed(1) + ' detik, format ' + v.ratio + '. Scene pertama hook kuat.' +
+          '\nTujuan: ' + v.goal + '. Durasi total ' + total + ' detik, tepat ' + n + ' scene masing-masing ±' + per.toFixed(1) + ' detik, format ' + v.ratio + (v.ratio === '1:1' ? ' (produk & orang selalu di tengah frame karena video dipotong kotak)' : '') + '. Scene pertama hook kuat.' +
           '\nFormat JSON: {"title":"judul","scenes":[{"visual":"deskripsi SATU shot berkesinambungan dalam Bahasa Indonesia: apa yang terlihat, siapa (jika ada), gerakan kamera, cahaya; produk terlihat jelas","on_screen_text":"teks di layar maks 6 kata","voiceover":"narasi singkat yang muat dalam durasi scene"}],"caption":"caption posting","hashtags":["8 hashtag"],"music":"saran jenis musik"}'
-      }, ctx.log);
-      const p = r.data || {};
+      };
+      const r = await AI.run('text', req, ctx.log);
+      let p = r.data || {};
+      // AI kadang memberi scene lebih sedikit dari yang diminta: minta ulang sekali, lalu beri tahu kalau tetap kurang.
+      if ((p.scenes || []).length < n) {
+        ctx.log('AI hanya memberi ' + (p.scenes || []).length + ' dari ' + n + ' scene, meminta ulang sekali…', 'err');
+        try {
+          const r2 = await AI.run('text', { json: true, system: req.system, prompt: req.prompt + '\nPENTING: array "scenes" WAJIB berisi tepat ' + n + ' scene.' }, ctx.log);
+          if (((r2.data || {}).scenes || []).length > (p.scenes || []).length) p = r2.data;
+        } catch (e) { ctx.log('Permintaan ulang gagal: ' + e.message, 'err'); }
+        if ((p.scenes || []).length < n && (p.scenes || []).length) ctx.log('Storyboard tetap ' + p.scenes.length + ' scene (diminta ' + n + '). Total durasi tetap ' + total + ' detik, tiap scene jadi lebih panjang. Tekan "Buat ulang rencana" kalau mau coba lagi.', 'err step');
+      }
       const scenes = (p.scenes || []).slice(0, n);
       if (!scenes.length) throw new Error('AI tidak mengirim storyboard. Coba buat rencana lagi.');
+      if (v.ratio === '1:1' && (v.mode === 'veo' || v.mode === 'pollai')) ctx.log('Catatan: AI video hanya bisa membuat 9:16 atau 16:9. Untuk 1:1, klip dibuat 9:16 dengan produk di tengah, lalu dipotong jadi kotak.', 'step');
       const sec = +(total / scenes.length).toFixed(2);
-      const fields = [];
+      const fields = [productField(info)];
       scenes.forEach((s, i) => {
         fields.push({ id: 'v' + i, label: 'Scene ' + (i + 1) + ' (' + sec + ' dtk) · visual', value: s.visual || s.shot_en || '', group: true });
         fields.push({ id: 't' + i, label: 'Scene ' + (i + 1) + ' · teks di layar', value: s.on_screen_text || '' });
@@ -344,11 +374,13 @@
       ctx.text('Caption', vals.caption || '');
       if (v.mode === 'script') return;
       const segs = [];
+      const prod = productText(plan, vals, 'product');
+      const centre = v.ratio === '1:1' ? 'Keep the product and people in the central square of the frame (the video will be cropped to a square). ' : '';
       for (let i = 0; i < plan.count; i++) {
         ctx.step('Scene ' + (i + 1) + ' dari ' + plan.count + ': gambar produk');
         let key = null;
         try {
-          const res = await editOrGenerate(ctx, RULES_PRODUCT(pb.length) + RULES_CONSIST + 'Cinematic commercial still, the first frame of this shot. ' + planBlock(vals, [['v' + i, 'Shot']]) + 'Product: ' + (plan.info.description_en || '') + '. Photorealistic, no text.', pb, size);
+          const res = await editOrGenerate(ctx, PRODUCT_LOCK(pb.length, prod) + RULES_CONSIST + 'Cinematic commercial still, the first frame of this shot. ' + planBlock(vals, [['v' + i, 'Shot']]) + centre + 'Photorealistic, no text.', pb, size);
           key = res.blob;
         } catch (e) { ctx.log('Gambar scene ' + (i + 1) + ' gagal: ' + e.message, 'err'); }
         let clip = null;
@@ -357,7 +389,7 @@
           try {
             const vr = await AI.run('video', {
               only: v.mode === 'veo' ? 'veo' : 'poll', image: v.mode === 'veo' ? key : null,
-              prompt: 'Shot (Indonesian description, follow it): ' + vals['v' + i] + '. Product: ' + (plan.info.description_en || '') + '. Keep the product design exactly as in the image. Smooth cinematic camera motion, commercial look, consistent people, no text, no subtitles.',
+              prompt: 'Shot (Indonesian description, follow it): ' + vals['v' + i] + '. Product: ' + prod + '. Keep the product design exactly as in the image: same shape, colours, logo, straps and sole in every frame. ' + centre + ' Smooth cinematic camera motion, commercial look, consistent people, no text, no subtitles.',
               duration: v.mode === 'veo' ? clipLen(plan.sec) : plan.sec, aspect: v.ratio === '16:9' ? '16:9' : '9:16'
             }, ctx.log);
             clip = vr.blob;

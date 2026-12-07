@@ -39,6 +39,7 @@
     constructor(msg, opts) { super(msg); Object.assign(this, opts || {}); }
   }
 
+  // Batas waktu berlaku sampai isi jawaban (JSON/gambar/video) selesai diunduh, bukan hanya sampai server mulai menjawab.
   async function http(url, opt, ms) {
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), ms || 90000);
@@ -50,10 +51,10 @@
       if (e.name === 'AbortError') throw new AIError('waktu habis (server terlalu lama)', { soft: true });
       throw new AIError('tidak bisa terhubung (jaringan / diblokir)', { soft: true });
     }
-    clearTimeout(t);
     if (!res.ok) {
       let detail = '';
-      try { detail = (await res.text()).slice(0, 300); } catch (e) {}
+      try { detail = (await res.text()).slice(0, 600); } catch (e) {}
+      clearTimeout(t);
       const code = res.status;
       let msg = 'error ' + code;
       if (code === 401 || code === 403) msg = 'API key salah atau tidak punya akses';
@@ -61,10 +62,21 @@
       else if (code === 429) msg = 'kuota sedang habis, coba lagi nanti';
       else if (code === 404) msg = 'model tidak ditemukan';
       else if (code >= 500) msg = 'server penyedia sedang bermasalah';
-      const ra = parseFloat(res.headers.get('retry-after') || '');
-      throw new AIError(msg, { status: code, detail, retryAfter: isFinite(ra) ? ra : null });
+      else if (code === 400 && /not supported|unsupported|does not support/i.test(detail)) msg = 'model ini tidak mendukung permintaan tersebut';
+      // Saran jeda dari server: header Retry-After, atau "retryDelay": "37s" di jawaban Gemini.
+      let ra = parseFloat(res.headers.get('retry-after') || '');
+      if (!isFinite(ra)) { const m = /"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/.exec(detail); if (m) ra = parseFloat(m[1]); }
+      throw new AIError(msg, { status: code, detail: detail.slice(0, 300), retryAfter: isFinite(ra) ? ra : null });
     }
-    return res;
+    const read = (fn) => async () => {
+      try { return await fn(); }
+      catch (e) { throw new AIError(e.name === 'AbortError' ? 'waktu habis saat mengunduh hasil' : 'koneksi terputus saat mengunduh hasil', { soft: true }); }
+      finally { clearTimeout(t); }
+    };
+    return {
+      ok: true, status: res.status, headers: res.headers,
+      json: read(() => res.json()), text: read(() => res.text()), blob: read(() => res.blob()), arrayBuffer: read(() => res.arrayBuffer())
+    };
   }
 
   function dataUrlParts(d) {
@@ -95,6 +107,9 @@
     [/pro/, { i: 2, o: 12 }],
     [/./, { i: 1.5, o: 9 }]
   ];
+  // Harga 1 gambar 1K (USD) per jenis model, dari halaman harga Gemini API (dicek Des 2026).
+  const imgFallbackUSD = (m) => /pro-image/.test(m) ? 0.134 : /2\.5-flash-image/.test(m) ? 0.039 : 0.067;
+  const PRICE_DATE = 'Desember 2026';
   function budget() { try { return JSON.parse(localStorage.getItem('kd_budget') || 'null'); } catch (e) { return null; } }
   function saveBudget(b) { try { localStorage.setItem('kd_budget', JSON.stringify(b)); } catch (e) {} window.dispatchEvent(new Event('kd-budget')); }
   function trackGemini(model, um, isImage) {
@@ -105,7 +120,7 @@
     let imgTok = 0;
     (um.candidatesTokensDetails || []).forEach((d) => { if (d.modality === 'IMAGE') imgTok += d.tokenCount || 0; });
     let usd = ((um.promptTokenCount || 0) * pr.i + Math.max(0, out - imgTok) * pr.o + imgTok * (pr.img || pr.o)) / 1e6;
-    if (isImage && !imgTok) usd += 0.067; // Google tidak melaporkan token gambar: pakai harga 1 gambar 1K
+    if (isImage && !imgTok) usd += imgFallbackUSD(model); // Google tidak melaporkan token gambar: pakai harga resmi 1 gambar 1K model itu
     const idr = usd * (b.rate || 16700);
     b.spent = (b.spent || 0) + idr;
     b.log = [{ t: Date.now(), m: model, idr: Math.round(idr) }].concat(b.log || []).slice(0, 30);
@@ -404,8 +419,12 @@
         let blob;
         if (sample.bytesBase64Encoded) blob = b64ToBlob(sample.bytesBase64Encoded, 'video/mp4');
         else {
-          const u = sample.uri + (sample.uri.includes('?') ? '&' : '?') + 'key=' + encodeURIComponent(S.keys.gemini);
-          blob = await (await http(u, {}, 180000)).blob();
+          // Key lewat header (tidak muncul di alamat). Kalau server menolak cara itu, pakai cara lama (key di alamat, tetap hanya ke Google).
+          try { blob = await (await http(sample.uri, { headers: { 'x-goog-api-key': S.keys.gemini } }, 180000)).blob(); }
+          catch (e2) {
+            const u = sample.uri + (sample.uri.includes('?') ? '&' : '?') + 'key=' + encodeURIComponent(S.keys.gemini);
+            blob = await (await http(u, {}, 180000)).blob();
+          }
         }
         return { blob: blob.type ? blob : new Blob([blob], { type: 'video/mp4' }), model, seconds: dur };
       } catch (e) {
@@ -472,9 +491,13 @@
   }
 
   /* ---------- PERKIRAAN BIAYA PER PANGGILAN (untuk tombol Jalankan) ---------- */
+  // status: 'paid' = tarif diketahui, 'free' = memang gratis, 'unknown' = berbayar tapi tarifnya tidak bisa dihitung app (mis. pollen).
+  const FREE_IDS = ['groq', 'poll', 'pollfree', 'hf'];
   function unitCost(cap, quality) {
-    const p = ordered(cap).filter((x) => x.ok())[0];
-    if (!p) return { idr: 0, id: '', name: '-' };
+    const now = Date.now();
+    const okList = ordered(cap).filter((x) => x.ok());
+    const p = okList.filter((x) => !(coolUntil(cap, x) > now))[0] || okList[0];
+    if (!p) return { idr: 0, id: '', name: '-', status: 'free' };
     const rate = (budget() || {}).rate || 16700;
     const cl = list(S.claude)[0] || '', gi = list(S.gemImg)[0] || '';
     const usd = {
@@ -483,21 +506,35 @@
       openai: 0.02,
       geminiimg: quality === 'pro' ? 0.137 : /2\.5-flash-image/.test(gi) ? 0.041 : /pro-image/.test(gi) ? 0.137 : 0.069
     }[p.id] || 0;
-    return { idr: usd * rate, id: p.id, name: p.name, gemini: p.id === 'gemini' || p.id === 'geminiimg', pollen: p.id === 'pollnano' };
+    const status = usd ? 'paid' : FREE_IDS.includes(p.id) ? 'free' : 'unknown';
+    return { idr: usd * rate, id: p.id, name: p.name, status, gemini: p.id === 'gemini' || p.id === 'geminiimg', pollen: p.id === 'pollnano' };
   }
   function veoCostIDR(seconds) {
     const rate = (budget() || {}).rate || 16700;
     return seconds * veoPrice(list(S.veo)[0] || '') * rate;
   }
 
-  // Penyedia yang baru kehabisan kuota dilewati sementara (10 menit) supaya lebih cepat.
-  const cooldown = {};
+  // Penyedia yang baru kehabisan kuota dilewati sementara. Lama jeda mengikuti saran server (Retry-After),
+  // minimal 1 menit, maksimal 10 menit; tanpa saran = 10 menit. Disimpan supaya tetap berlaku setelah app dibuka ulang.
+  const COOL_KEY = 'kd_cooldown';
+  const cooldown = (() => { try { return JSON.parse(localStorage.getItem(COOL_KEY) || '{}'); } catch (e) { return {}; } })();
+  function coolUntil(cap, p) { return cooldown[cap + ':' + p.id] || 0; }
+  function setCool(cap, p, e) {
+    const sec = e.retryAfter != null ? Math.min(600, Math.max(60, e.retryAfter)) : 600;
+    cooldown[cap + ':' + p.id] = Date.now() + sec * 1000;
+    const now = Date.now(); Object.keys(cooldown).forEach((k) => { if (cooldown[k] < now) delete cooldown[k]; });
+    try { localStorage.setItem(COOL_KEY, JSON.stringify(cooldown)); } catch (e2) {}
+    return sec;
+  }
   async function run(cap, opts, log) {
     log = log || (() => {});
     const all = ordered(cap).filter((p) => p.ok() && (!opts.only || p.id === opts.only));
     const now = Date.now();
-    const chain = all.filter((p) => !(cooldown[cap + p.name] > now));
-    if (all.length && !chain.length) throw new AIError('AI untuk ' + LABEL[cap] + ' baru saja kehabisan kuota, dilewati sementara' + hint(cap));
+    const chain = all.filter((p) => !(coolUntil(cap, p) > now));
+    if (all.length && !chain.length) {
+      const mins = Math.ceil((Math.min(...all.map((p) => coolUntil(cap, p))) - now) / 60000);
+      throw new AIError('AI untuk ' + LABEL[cap] + ' baru saja kehabisan kuota, dijeda sekitar ' + mins + ' menit lagi' + hint(cap));
+    }
     if (!chain.length) throw new AIError('belum ada AI untuk ' + LABEL[cap] + ' (isi API key di Pengaturan)', { none: true });
     let lastErr;
     for (let i = 0; i < chain.length; i++) {
@@ -507,12 +544,14 @@
         const out = await p.fn(Object.assign({ log }, opts));
         if ((cap === 'text' || cap === 'vision') && opts.json) out.data = parseJSON(out.text);
         log('✓ ' + p.name + (out.model ? ' (' + out.model + ')' : '') + ' berhasil', 'ok');
-        out.provider = p.name;
+        out.provider = p.name; out.providerId = p.id; out.attempts = i + 1;
+        if (i > 0) log('ℹ Hasil ini dibuat oleh cadangan ' + p.name + ', bukan ' + chain[0].name + '. Biaya bisa berbeda dari perkiraan.', 'step');
         return out;
       } catch (e) {
         lastErr = e;
-        if ((e.status === 429 || e.status === 402) && p.id !== 'pollfree') cooldown[cap + p.name] = Date.now() + 600000;
-        log('✗ ' + p.name + ': ' + e.message + (i < chain.length - 1 ? ' → pindah ke cadangan' : ''), 'err');
+        let note = '';
+        if ((e.status === 429 || e.status === 402) && p.id !== 'pollfree') note = ' (dijeda ' + Math.round(setCool(cap, p, e) / 60) + ' menit)';
+        log('✗ ' + p.name + ': ' + e.message + note + (i < chain.length - 1 ? ' → pindah ke cadangan' : ''), 'err');
       }
     }
     throw new AIError('semua AI untuk ' + LABEL[cap] + ' gagal. Terakhir: ' + (lastErr && lastErr.message) + hint(cap));
@@ -540,5 +579,5 @@
     hf: async () => { await http('https://huggingface.co/api/whoami-v2', { headers: { authorization: 'Bearer ' + S.keys.hf } }, 20000); }
   };
 
-  window.AI = { DEFAULT_GEMIMG_PRO, unitCost, veoCostIDR, veoPrice, DEFAULT_VEO, budget, saveBudget, S, save, run, parseJSON, TESTS, CHAINS, DEFAULT_GEM, DEFAULT_GROQ, DEFAULT_GEMIMG, DEFAULT_OAI, DEFAULT_CLAUDE, AIError };
+  window.AI = { PRICE_DATE, http, DEFAULT_GEMIMG_PRO, unitCost, veoCostIDR, veoPrice, DEFAULT_VEO, budget, saveBudget, S, save, run, parseJSON, TESTS, CHAINS, DEFAULT_GEM, DEFAULT_GROQ, DEFAULT_GEMIMG, DEFAULT_OAI, DEFAULT_CLAUDE, AIError };
 })();

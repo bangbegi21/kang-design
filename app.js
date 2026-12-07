@@ -147,15 +147,15 @@
   // Perkiraan biaya satu kali jalan, tampil di tombol dan berubah saat pilihan diganti.
   function costOf(wf, v) {
     const est = wf.estimate ? wf.estimate(v) : { items: [] };
-    let total = 0, gem = 0, plan = 0, pollen = false; const parts = [];
+    let total = 0, gem = 0, plan = 0, pollen = false, unknown = false; const parts = [];
     for (const it of est.items || []) {
       if (!it.n) continue;
       const u = AI.unitCost(it.cap, it.q); const c = u.idr * it.n;
-      total += c; if (it.plan) plan += c; if (u.gemini) gem += c; if (u.pollen) pollen = true;
-      parts.push(it.n + '× ' + (it.unit || ({ text: 'teks', vision: 'baca foto', image: 'gambar', edit: 'gambar' })[it.cap]) + ' (' + (u.name || '-') + (c ? ', ' + rp(c) + (it.n > 1 && it.cap !== 'text' && it.cap !== 'vision' ? ', ±' + rp(u.idr) + '/' + (it.unit || 'gambar') : '') : ', gratis') + ')');
+      total += c; if (it.plan) plan += c; if (u.gemini) gem += c; if (u.pollen) pollen = true; if (u.status === 'unknown') unknown = true;
+      parts.push(it.n + '× ' + (it.unit || ({ text: 'teks', vision: 'baca foto', image: 'gambar', edit: 'gambar' })[it.cap]) + ' (' + (u.name || '-') + (c ? ', ' + rp(c) + (it.n > 1 && it.cap !== 'text' && it.cap !== 'vision' ? ', ±' + rp(u.idr) + '/' + (it.unit || 'gambar') : '') : u.status === 'unknown' ? ', berbayar, tarif belum diketahui' : ', gratis') + ')');
     }
     for (const x of est.extra || []) { total += x.idr; if (x.gemini) gem += x.idr; parts.push(x.label + ' (' + rp(x.idr) + ')'); }
-    return { total, gem, plan, make: total - plan, pollen, parts };
+    return { total, gem, plan, make: total - plan, pollen: pollen || unknown, parts };
   }
   function updateEstimate() {
     if (!current || !current.estimate || running) return;
@@ -238,14 +238,24 @@
       try { if (!window.APP.audioCtx) window.APP.audioCtx = new (window.AudioContext || window.webkitAudioContext)(); window.APP.audioCtx.resume(); } catch (e) {}
       results.innerHTML = '';
       const ctx = makeCtx(logEl, results, wf);
-      ctx.quality = v.quality;
+      ctx.quality = v.quality; ctx.allowRecreate = allowRecreate; allowRecreate = false;
       try {
         await wf.make(v, plan, vals, ctx);
         ctx.log('Selesai! Hasil juga tersimpan di tab Hasil. Mau versi lain? Edit rencana lalu tekan lagi.', 'ok step');
         toast('Selesai');
-      } catch (err) { console.error(err); ctx.log('Berhenti: ' + err.message, 'err step'); }
+      } catch (err) {
+        console.error(err); ctx.log('Berhenti: ' + err.message, 'err step');
+        if (err.needRecreate) {
+          // Edit foto asli gagal: tanya dulu sebelum membuat ulang produk dari teks.
+          const b = document.createElement('button'); b.type = 'button'; b.className = 'btn ghost';
+          b.textContent = 'Tetap buat dari deskripsi (produk bisa sedikit berbeda)';
+          b.onclick = () => { allowRecreate = true; mk.onclick(); };
+          results.appendChild(b);
+        }
+      }
       finally { running = false; mk.disabled = false; label(); updateEstimate(); }
     };
+    let allowRecreate = false;
   }
 
   function makeCtx(logEl, out, wf) {
@@ -256,8 +266,9 @@
     const resCard = (url, kind, title, meta, blob, id) => {
       const el = document.createElement('div'); el.className = 'res';
       const media = kind === 'video' ? `<video src="${url}" controls playsinline loop></video>` : `<img src="${url}" alt="${esc(title)}">`;
-      const note = meta && meta.faithful === false ? ' · dibuat ulang dari deskripsi' : '';
-      el.innerHTML = media + `<div class="meta"><span>${esc((meta && meta.provider) || '')}${esc(note)}</span><div class="acts"><button class="btn sun" data-a="share">Simpan</button></div></div>`;
+      const note = meta && meta.faithful === false ? ' · ⚠ dibuat ulang dari deskripsi, cek kemiripan produk' : '';
+      const who = ((meta && meta.provider) || '') + (meta && meta.model ? ' · ' + meta.model : '');
+      el.innerHTML = media + `<div class="meta"><span>${esc(who)}${esc(note)}</span><div class="acts"><button class="btn sun" data-a="share">Simpan</button></div></div>`;
       el.querySelector('[data-a=share]').onclick = () => shareBlob(blob, title);
       return el;
     };

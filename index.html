@@ -2,6 +2,7 @@
 <html lang="id">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' blob: data: https:; media-src 'self' blob: data: https:; connect-src 'self' https: blob: data:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Kang Design</title>
 <meta name="theme-color" content="#ffc72c">
@@ -15,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=14">
+<link rel="stylesheet" href="style.css?v=15">
 </head>
 <body>
 <header class="top">
@@ -64,7 +65,7 @@
     <h3>Saldo Gemini (perkiraan)</h3>
     <div class="key" id="saldoBox">
       <div class="key-h"><b id="saldoNow">Belum diatur</b><span class="dot">perkiraan</span></div>
-      <small>Google tidak mengizinkan app membaca saldo asli lewat API key. Jadi app menghitung sendiri dari setiap pemakaian Gemini (teks & gambar) memakai tarif resmi. Angka pastinya selalu ada di <a href="https://aistudio.google.com/billing" target="_blank" rel="noopener">halaman Billing AI Studio ↗</a>.</small>
+      <small>Google tidak mengizinkan app membaca saldo asli lewat API key. Jadi app menghitung sendiri dari setiap pemakaian Gemini (teks & gambar) memakai tarif resmi (dicek Desember 2026, termasuk Veo per detik). Pemakaian Claude dan ChatGPT tidak dihitung di sini karena ditagih terpisah oleh Anthropic/OpenAI. Angka pastinya selalu ada di <a href="https://aistudio.google.com/billing" target="_blank" rel="noopener">halaman Billing AI Studio ↗</a>.</small>
       <label style="display:grid;gap:4px;font-weight:600;font-size:14px">Sisa saldo saat ini (Rp)<div class="row2"><input id="saldoSet" inputmode="numeric" placeholder="contoh: 500000"><button class="btn ghost" type="button" id="saldoSave">Simpan</button></div></label>
       <small>Isi angka dari halaman Billing kapan saja untuk menyamakan perkiraan.</small>
       <label style="display:grid;gap:4px;font-weight:600;font-size:14px">Tambah top-up (Rp)<div class="row2"><input id="saldoTop" inputmode="numeric" placeholder="contoh: 100000"><button class="btn ghost" type="button" id="saldoAdd">Tambah</button></div></label>
@@ -127,7 +128,7 @@
 
     <h3>Pasang di iPhone</h3>
     <p class="muted">Buka app ini di Safari, ketuk tombol Bagikan, lalu pilih <b>Tambahkan ke Layar Utama</b>.</p>
-    <p class="muted" id="verLine">Versi app: 14 (backup mingguan)</p>
+    <p class="muted" id="verLine">Versi app: 15 (kunci identitas produk & perbaikan audit)</p>
     <button class="btn ghost" id="forceUpdate" type="button">Cek & muat versi terbaru</button>
   </section>
 </main>
@@ -151,8 +152,8 @@
 </div>
 <div class="toast" id="toast" hidden></div>
 
-<script src="providers.js?v=14"></script>
-<script src="workflows.js?v=14"></script>
-<script src="app.js?v=14"></script>
+<script src="providers.js?v=15"></script>
+<script src="workflows.js?v=15"></script>
+<script src="app.js?v=15"></script>
 </body>
 </html>
