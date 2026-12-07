@@ -152,7 +152,7 @@
       if (!it.n) continue;
       const u = AI.unitCost(it.cap); const c = u.idr * it.n;
       total += c; if (it.plan) plan += c; if (u.gemini) gem += c; if (u.pollen) pollen = true;
-      parts.push(it.n + '× ' + ({ text: 'teks', vision: 'baca foto', image: 'gambar', edit: 'gambar' })[it.cap] + ' (' + (u.name || '-') + (c ? ', ' + rp(c) : ', gratis') + ')');
+      parts.push(it.n + '× ' + (it.unit || ({ text: 'teks', vision: 'baca foto', image: 'gambar', edit: 'gambar' })[it.cap]) + ' (' + (u.name || '-') + (c ? ', ' + rp(c) + (it.n > 1 && it.cap !== 'text' && it.cap !== 'vision' ? ', ±' + rp(u.idr) + '/' + (it.unit || 'gambar') : '') : ', gratis') + ')');
     }
     for (const x of est.extra || []) { total += x.idr; if (x.gemini) gem += x.idr; parts.push(x.label + ' (' + rp(x.idr) + ')'); }
     return { total, gem, plan, make: total - plan, pollen, parts };

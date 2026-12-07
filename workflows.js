@@ -89,42 +89,61 @@
   const W1 = {
     id: 'marketplace',
     title: 'Foto produk marketplace',
-    desc: 'Foto produk rapi untuk Shopee, Tokopedia, TikTok Shop. Background diganti, produk tetap sama.',
+    desc: 'Foto produk rapi untuk Shopee, Tokopedia, TikTok Shop. Bisa meniru format foto contoh dari marketplace, produk tetap sama.',
     art: 'studio',
-    makeLabel: 'gambar',
-    estimate: (v) => ({ items: [{ cap: 'vision', n: 1, plan: true }, { cap: 'edit', n: +v.n || 1 }] }),
+    makeLabel: 'foto',
+    estimate: (v) => {
+      const nr = (v.refs || []).length;
+      return { items: [{ cap: 'vision', n: 1 + (nr ? 1 : 0), plan: true }, { cap: 'edit', n: nr || +v.n || 1, unit: 'foto' }] };
+    },
     fields: [
       { id: 'photo', type: 'photos', label: 'Foto produk (boleh beberapa sisi, maks 4)', max: 4, required: true },
-      { id: 'bg', type: 'seg', label: 'Background', options: [['putih', 'Putih polos'], ['abu', 'Studio abu'], ['kayu', 'Lantai kayu'], ['pantai', 'Pantai'], ['batu', 'Batu & air'], ['kaki', 'Dipakai model'], ['warna', 'Warna brand'], ['custom', 'Tulis sendiri']], value: 'putih' },
+      { id: 'refs', type: 'photos', label: 'Foto contoh format marketplace (opsional, maks 4). 1 contoh = 1 foto hasil yang meniru posisi, angle & background-nya', max: 4 },
+      { id: 'bg', type: 'seg', label: 'Background', options: [['ikut', 'Ikuti foto contoh'], ['putih', 'Putih polos'], ['abu', 'Studio abu'], ['kayu', 'Lantai kayu'], ['pantai', 'Pantai'], ['batu', 'Batu & air'], ['kaki', 'Dipakai model'], ['warna', 'Warna brand'], ['custom', 'Tulis sendiri']], value: 'ikut' },
       { id: 'custom', type: 'text', label: 'Background tulis sendiri (jika pilih "Tulis sendiri")', placeholder: 'contoh: di atas handuk pantai bergaris biru' },
       { id: 'ratio', type: 'seg', label: 'Ukuran', options: [['1:1', '1:1 marketplace'], ['3:4', '3:4'], ['9:16', '9:16 story']], value: '1:1' },
-      { id: 'n', type: 'seg', label: 'Jumlah variasi', options: [['1', '1'], ['2', '2'], ['3', '3']], value: '2' },
-      { id: 'notes', type: 'textarea', label: 'Catatan (opsional)', placeholder: 'contoh: sandal karet hitam, logo putih di tali, sol bergerigi' }
+      { id: 'n', type: 'seg', label: 'Jumlah variasi (dipakai jika tanpa foto contoh)', options: [['1', '1'], ['2', '2'], ['3', '3']], value: '2' },
+      { id: 'notes', type: 'textarea', label: 'Catatan (opsional, paling diutamakan)', placeholder: 'contoh: tampilkan sepasang, logo di tali harus terlihat' }
     ],
     async plan(v, ctx) {
       const info = await analyzeProduct(ctx, v.photo, v.notes);
-      const angles = ['tampak depan sedikit menyerong', 'tampak samping 3/4', 'flat lay dari atas'].slice(0, +v.n);
-      return {
-        info,
-        fields: [
-          { id: 'product', label: 'Detail produk (harus sama persis)', value: info.description_id || info.description_en || '' },
-          { id: 'bg', label: 'Background', value: v.bg === 'custom' ? (v.custom || BG_ID.putih) : BG_ID[v.bg] },
-          { id: 'light', label: 'Pencahayaan', value: 'Cahaya studio lembut merata, bayangan natural, warna produk akurat' },
-          { id: 'angles', label: 'Angle tiap variasi (satu per baris)', value: angles.map((a, i) => (i + 1) + '. ' + a).join('\n'), rows: 3 },
-          { id: 'notes', label: 'Catatan tambahan', value: v.notes || '' }
-        ]
-      };
+      const refs = v.refs || [];
+      const bgText = v.bg === 'custom' ? (v.custom || BG_ID.putih) : v.bg === 'ikut' ? (refs.length ? '' : BG_ID.putih) : BG_ID[v.bg];
+      const fields = [{ id: 'product', label: 'Detail produk (harus sama persis)', value: info.description_id || info.description_en || '' }];
+      let shots = [];
+      if (refs.length) {
+        ctx.step('Membaca ' + refs.length + ' foto contoh format marketplace');
+        try {
+          const r = await AI.run('vision', {
+            json: true, temperature: 0.2, images: refs.map((x) => x.dataUrl),
+            prompt: 'Ini ' + refs.length + ' foto contoh format foto produk marketplace, urut dari 1 sampai ' + refs.length + '. Untuk SETIAP foto, jelaskan formatnya supaya fotografer bisa meniru persis dengan produk lain: ' +
+              'jumlah produk (satu / sepasang), posisi & arah produk (mis. miring 45°, menapak lantai, tampak atas, tampak sol), letak di frame, tinggi & sudut kamera, background, cahaya & bayangan, ruang kosong. Abaikan merek/teks/watermark di foto contoh. ' +
+              'Jawab JSON: {"shots":["deskripsi format foto 1 dalam Bahasa Indonesia", "..."]}'
+          }, ctx.log);
+          shots = ((r.data || {}).shots || []).map(String);
+        } catch (e) { ctx.log('Foto contoh tidak bisa dibaca rinci, AI gambar akan meniru contohnya langsung', 'err'); }
+        refs.forEach((_, i) => fields.push({ id: 'shot' + i, label: 'Foto ' + (i + 1) + ' (meniru contoh ' + (i + 1) + ')', value: shots[i] || 'Tiru posisi, angle, background dan cahaya foto contoh ' + (i + 1) + '.', rows: 3, group: i === 0 }));
+      } else {
+        const angles = ['Tampak depan sedikit menyerong, produk di tengah', 'Tampak samping 3/4, menapak lantai', 'Flat lay dari atas'].slice(0, +v.n);
+        angles.forEach((a, i) => fields.push({ id: 'shot' + i, label: 'Foto ' + (i + 1), value: a, rows: 2, group: i === 0 }));
+      }
+      fields.push({ id: 'bg', label: 'Background' + (refs.length ? ' (kosongkan = ikuti foto contoh)' : ''), value: bgText, group: true });
+      fields.push({ id: 'light', label: 'Pencahayaan', value: refs.length ? '' : 'Cahaya studio lembut merata, bayangan natural, warna produk akurat' });
+      fields.push({ id: 'notes', label: 'Catatan tambahan', value: v.notes || '' });
+      return { info, count: refs.length || +v.n, useRefs: refs.length > 0, fields };
     },
     async make(v, plan, vals, ctx) {
-      const angles = String(vals.angles || '').split('\n').map((x) => x.replace(/^\s*\d+[.)]\s*/, '').trim()).filter(Boolean);
-      const n = +v.n, size = RATIOS[v.ratio], pb = v.photo.map((p) => p.blob);
-      for (let i = 0; i < n; i++) {
-        ctx.step('Membuat foto ' + (i + 1) + ' dari ' + n);
-        const prompt = RULES_PRODUCT(pb.length) + RULES_CONSIST + 'Professional e-commerce product photo (' + (plan.info.description_en || '') + '). ' +
-          planBlock(Object.assign({}, vals, { angle: angles[i] || '' }), [['product', 'Produk'], ['bg', 'Background'], ['light', 'Pencahayaan'], ['angle', 'Angle'], ['notes', 'Catatan']]) +
-          'Product centred with comfortable margin, tack-sharp, realistic shadow, ' + v.ratio + ' framing. No text, no watermark, no extra products.';
-        const r = await editOrGenerate(ctx, prompt, pb, size);
-        await ctx.addImage(r.blob, W1.title + ' · ' + (plan.info.name_id || ''), r);
+      const size = RATIOS[v.ratio], pb = v.photo.map((p) => p.blob), np = pb.length;
+      for (let i = 0; i < plan.count; i++) {
+        ctx.step('Membuat foto ' + (i + 1) + ' dari ' + plan.count);
+        const ref = plan.useRefs ? v.refs[i] : null;
+        const intro = ref ? (np > 1 ? 'Images 1-' + np + ' show THE PRODUCT from different sides. ' : 'Image 1 is THE PRODUCT. ') +
+          'The LAST image is a LAYOUT REFERENCE from a marketplace listing: copy its composition, product count and orientation, placement in the frame, camera height and angle, background, lighting and shadows as closely as possible, but REPLACE its product with THE PRODUCT. Never copy any text, logo, watermark or the reference product itself. ' : '';
+        const prompt = intro + RULES_PRODUCT(np) + RULES_CONSIST + 'Professional e-commerce product photo (' + (plan.info.description_en || '') + '). ' +
+          planBlock(Object.assign({}, vals, { shot: vals['shot' + i] }), [['product', 'Produk'], ['shot', 'Format foto ini'], ['bg', 'Background'], ['light', 'Pencahayaan'], ['notes', 'Catatan']]) +
+          'Tack-sharp, true-to-life colours, ' + v.ratio + ' framing. No text, no watermark, no extra products.';
+        const r = await editOrGenerate(ctx, prompt, ref ? pb.concat([ref.blob]) : pb, size);
+        await ctx.addImage(r.blob, W1.title + ' ' + (i + 1) + ' · ' + (plan.info.name_id || ''), r);
       }
     }
   };
