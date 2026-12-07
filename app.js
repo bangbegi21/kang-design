@@ -150,7 +150,7 @@
     let total = 0, gem = 0, plan = 0, pollen = false; const parts = [];
     for (const it of est.items || []) {
       if (!it.n) continue;
-      const u = AI.unitCost(it.cap); const c = u.idr * it.n;
+      const u = AI.unitCost(it.cap, it.q); const c = u.idr * it.n;
       total += c; if (it.plan) plan += c; if (u.gemini) gem += c; if (u.pollen) pollen = true;
       parts.push(it.n + '× ' + (it.unit || ({ text: 'teks', vision: 'baca foto', image: 'gambar', edit: 'gambar' })[it.cap]) + ' (' + (u.name || '-') + (c ? ', ' + rp(c) + (it.n > 1 && it.cap !== 'text' && it.cap !== 'vision' ? ', ±' + rp(u.idr) + '/' + (it.unit || 'gambar') : '') : ', gratis') + ')');
     }
@@ -238,6 +238,7 @@
       try { if (!window.APP.audioCtx) window.APP.audioCtx = new (window.AudioContext || window.webkitAudioContext)(); window.APP.audioCtx.resume(); } catch (e) {}
       results.innerHTML = '';
       const ctx = makeCtx(logEl, results, wf);
+      ctx.quality = v.quality;
       try {
         await wf.make(v, plan, vals, ctx);
         ctx.log('Selesai! Hasil juga tersimpan di tab Hasil. Mau versi lain? Edit rencana lalu tekan lagi.', 'ok step');
@@ -417,7 +418,7 @@
       S.keys[k] = $('#k_' + k).value.trim(); AI.save(); updateSetupNote();
       if (!S.keys[k]) { toast('Tempel key-nya dulu'); return; }
       d.className = 'dot'; d.textContent = 'mengetes…';
-      try { await AI.TESTS[k](); d.className = 'dot ok'; d.textContent = 'berfungsi'; if (k === 'gemini') $('#o_gemimg').value = S.gemImg; }
+      try { await AI.TESTS[k](); d.className = 'dot ok'; d.textContent = 'berfungsi'; if (k === 'gemini') { $('#o_gemimg').value = S.gemImg; $('#o_gemimgpro').value = S.gemImgPro; } }
       catch (err) { d.className = 'dot bad'; d.textContent = err.message; }
     });
   }
@@ -437,13 +438,15 @@
     $('#o_gem').value = S.gem; $('#o_groq').value = S.groq;
     $('#o_veo').value = S.veo;
     $('#o_veo').onchange = (e) => { S.veo = e.target.value || AI.DEFAULT_VEO; AI.save(); };
+    $('#o_gemimgpro').value = S.gemImgPro;
+    $('#o_gemimgpro').onchange = (e) => { S.gemImgPro = e.target.value || AI.DEFAULT_GEMIMG_PRO; AI.save(); };
     $('#o_gemimg').value = S.gemImg; $('#o_oai').value = S.oai; $('#o_claude').value = S.claude;
     $('#o_gemimg').onchange = (e) => { S.gemImg = e.target.value || AI.DEFAULT_GEMIMG; AI.save(); };
     $('#o_oai').onchange = (e) => { S.oai = e.target.value || AI.DEFAULT_OAI; AI.save(); };
     $('#o_claude').onchange = (e) => { S.claude = e.target.value || AI.DEFAULT_CLAUDE; AI.save(); };
     $('#o_gem').onchange = (e) => { S.gem = e.target.value || AI.DEFAULT_GEM; AI.save(); };
     $('#o_groq').onchange = (e) => { S.groq = e.target.value || AI.DEFAULT_GROQ; AI.save(); };
-    $('#resetModels').onclick = () => { S.gem = AI.DEFAULT_GEM; S.groq = AI.DEFAULT_GROQ; S.gemImg = AI.DEFAULT_GEMIMG; S.veo = AI.DEFAULT_VEO; S.oai = AI.DEFAULT_OAI; S.claude = AI.DEFAULT_CLAUDE; AI.save(); bindOptions(); toast('Model dikembalikan'); };
+    $('#resetModels').onclick = () => { S.gem = AI.DEFAULT_GEM; S.groq = AI.DEFAULT_GROQ; S.gemImg = AI.DEFAULT_GEMIMG; S.gemImgPro = AI.DEFAULT_GEMIMG_PRO; S.veo = AI.DEFAULT_VEO; S.oai = AI.DEFAULT_OAI; S.claude = AI.DEFAULT_CLAUDE; AI.save(); bindOptions(); toast('Model dikembalikan'); };
   }
 
   /* ---------- Perkiraan saldo Gemini ---------- */

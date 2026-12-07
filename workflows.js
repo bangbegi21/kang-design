@@ -58,7 +58,7 @@
     const [w, h] = size;
     if (images && images.length) {
       try {
-        const r = await AI.run('edit', { prompt, images, w, h }, ctx.log);
+        const r = await AI.run('edit', { prompt, images, w, h, quality: ctx.quality }, ctx.log);
         return Object.assign(r, { faithful: true });
       } catch (e) {
         const [why, tip] = e.message.split('. Solusi: ');
@@ -66,7 +66,7 @@
         if (tip && !ctx.tipShown) { ctx.tipShown = true; ctx.log('💡 Saran: ' + tip, 'step'); }
       }
     }
-    const r = await AI.run('image', { prompt: fallbackPrompt || prompt, w, h }, ctx.log);
+    const r = await AI.run('image', { prompt: fallbackPrompt || prompt, w, h, quality: ctx.quality }, ctx.log);
     return Object.assign(r, { faithful: false });
   }
 
@@ -94,13 +94,14 @@
     makeLabel: 'foto',
     estimate: (v) => {
       const nr = (v.refs || []).length;
-      return { items: [{ cap: 'vision', n: 1 + (nr ? 1 : 0), plan: true }, { cap: 'edit', n: nr || +v.n || 1, unit: 'foto' }] };
+      return { items: [{ cap: 'vision', n: 1 + (nr ? 1 : 0), plan: true }, { cap: 'edit', n: nr || +v.n || 1, unit: 'foto', q: v.quality }] };
     },
     fields: [
       { id: 'photo', type: 'photos', label: 'Foto produk (boleh beberapa sisi, maks 4)', max: 4, required: true },
       { id: 'refs', type: 'photos', label: 'Foto contoh format marketplace (opsional, maks 4). 1 contoh = 1 foto hasil yang meniru posisi, angle & background-nya', max: 4 },
       { id: 'bg', type: 'seg', label: 'Background', options: [['ikut', 'Ikuti foto contoh'], ['putih', 'Putih polos'], ['abu', 'Studio abu'], ['kayu', 'Lantai kayu'], ['pantai', 'Pantai'], ['batu', 'Batu & air'], ['kaki', 'Dipakai model'], ['warna', 'Warna brand'], ['custom', 'Tulis sendiri']], value: 'ikut' },
       { id: 'custom', type: 'text', label: 'Background tulis sendiri (jika pilih "Tulis sendiri")', placeholder: 'contoh: di atas handuk pantai bergaris biru' },
+      { id: 'quality', type: 'seg', label: 'Kualitas gambar (Gemini)', options: [['std', 'Standar ±Rp1.150/gambar'], ['pro', 'Pro ±Rp2.300/gambar, lebih detail']], value: 'std' },
       { id: 'ratio', type: 'seg', label: 'Ukuran', options: [['1:1', '1:1 marketplace'], ['3:4', '3:4'], ['9:16', '9:16 story']], value: '1:1' },
       { id: 'n', type: 'seg', label: 'Jumlah variasi (dipakai jika tanpa foto contoh)', options: [['1', '1'], ['2', '2'], ['3', '3']], value: '2' },
       { id: 'notes', type: 'textarea', label: 'Catatan (opsional, paling diutamakan)', placeholder: 'contoh: tampilkan sepasang, logo di tali harus terlihat' }
@@ -155,13 +156,14 @@
     desc: 'Unggah foto produkmu dan foto contoh yang kamu suka. Cek & edit rencananya dulu, baru AI membuat foto dengan suasana yang mirip.',
     art: 'ref',
     makeLabel: 'gambar',
-    estimate: (v) => ({ items: [{ cap: 'vision', n: 2, plan: true }, { cap: 'edit', n: +v.n || 1 }] }),
+    estimate: (v) => ({ items: [{ cap: 'vision', n: 2, plan: true }, { cap: 'edit', n: +v.n || 1, q: v.quality }] }),
     fields: [
       { id: 'photo', type: 'photos', label: 'Foto produkmu (boleh beberapa sisi, maks 4)', max: 4, required: true },
       { id: 'refs', type: 'photos', label: 'Foto contoh / referensi (1–4)', max: 4, required: true },
       { id: 'people', type: 'seg', label: 'Orang di foto contoh', options: [['similar', 'Ganti orang lain yang mirip tipenya'], ['same', 'Usahakan mirip orangnya'], ['none', 'Tanpa orang, produk saja']], value: 'similar' },
       { id: 'copy', type: 'checks', label: 'Yang ditiru dari foto contoh', options: [['location', 'Tempat & background'], ['lighting', 'Pencahayaan'], ['pose', 'Pose & gaya orang'], ['composition', 'Angle kamera & komposisi'], ['color', 'Warna & mood'], ['props', 'Properti / aksesoris'], ['outfit', 'Gaya pakaian']], value: ['location', 'lighting', 'pose', 'composition', 'color', 'props'] },
       { id: 'close', type: 'seg', label: 'Seberapa mirip', options: [['loose', 'Mirip suasananya saja'], ['close', 'Cukup mirip, tapi bukan copy']], value: 'loose' },
+      { id: 'quality', type: 'seg', label: 'Kualitas gambar (Gemini)', options: [['std', 'Standar ±Rp1.150/gambar'], ['pro', 'Pro ±Rp2.300/gambar, lebih detail']], value: 'std' },
       { id: 'ratio', type: 'seg', label: 'Ukuran', options: [['1:1', '1:1'], ['4:5', '4:5 feed'], ['9:16', '9:16 story']], value: '4:5' },
       { id: 'n', type: 'seg', label: 'Jumlah variasi', options: [['1', '1'], ['2', '2'], ['3', '3']], value: '2' },
       { id: 'notes', type: 'textarea', label: 'Catatan tambahan (opsional, paling diutamakan)', placeholder: 'contoh: anak laki-laki umur 6 tahun, pakai celana pendek, suasana pagi' }
@@ -226,10 +228,11 @@
     desc: 'Ide konten, teks tiap slide, caption, hashtag. Cek & edit rencananya dulu, baru gambar slide dibuat.',
     art: 'carousel',
     makeLabel: 'gambar slide',
-    estimate: (v) => ({ items: [{ cap: 'vision', n: (v.photo || []).length ? 1 : 0, plan: true }, { cap: 'text', n: 1, plan: true }, { cap: (v.photo || []).length ? 'edit' : 'image', n: +v.count || 5 }] }),
+    estimate: (v) => ({ items: [{ cap: 'vision', n: (v.photo || []).length ? 1 : 0, plan: true }, { cap: 'text', n: 1, plan: true }, { cap: (v.photo || []).length ? 'edit' : 'image', n: +v.count || 5, q: v.quality }] }),
     fields: [
       { id: 'photo', type: 'photos', label: 'Foto produk (disarankan, boleh beberapa sisi, maks 4)', max: 4 },
       { id: 'goal', type: 'seg', label: 'Tujuan konten', options: [['promo', 'Promo / diskon'], ['launch', 'Produk baru'], ['edu', 'Edukasi / tips'], ['why', 'Kenapa pilih kami'], ['ootd', 'Lookbook / OOTD']], value: 'promo' },
+      { id: 'quality', type: 'seg', label: 'Kualitas gambar (Gemini)', options: [['std', 'Standar ±Rp1.150/gambar'], ['pro', 'Pro ±Rp2.300/gambar, lebih detail']], value: 'std' },
       { id: 'ratio', type: 'seg', label: 'Platform', options: [['4:5', 'Instagram 4:5'], ['3:4', 'TikTok foto 3:4'], ['1:1', 'Kotak 1:1']], value: '4:5' },
       { id: 'count', type: 'seg', label: 'Jumlah slide', options: [['3', '3'], ['5', '5'], ['7', '7']], value: '5' },
       { id: 'info', type: 'textarea', label: 'Info penting', placeholder: 'contoh: harga 49rb, diskon 20% sampai Minggu, anti licin, ringan, tersedia 5 warna', required: true },
@@ -296,6 +299,7 @@
       { id: 'photo', type: 'photos', label: 'Foto produk (boleh beberapa sisi, maks 4)', max: 4, required: true },
       { id: 'goal', type: 'seg', label: 'Tujuan', options: [['promo', 'Promo'], ['launch', 'Produk baru'], ['story', 'Storytelling brand'], ['feature', 'Pamer keunggulan']], value: 'promo' },
       { id: 'dur', type: 'seg', label: 'Durasi', options: [['8', '8 detik'], ['15', '15 detik'], ['30', '30 detik']], value: '15' },
+      { id: 'quality', type: 'seg', label: 'Kualitas gambar (Gemini)', options: [['std', 'Standar ±Rp1.150/gambar'], ['pro', 'Pro ±Rp2.300/gambar, lebih detail']], value: 'std' },
       { id: 'ratio', type: 'seg', label: 'Format', options: [['9:16', '9:16 Reels/TikTok'], ['1:1', '1:1'], ['16:9', '16:9 YouTube']], value: '9:16' },
       { id: 'info', type: 'textarea', label: 'Pesan utama & catatan', placeholder: 'contoh: sandal anti licin buat musim hujan, harga 59rb, model anak laki-laki', required: true },
       { id: 'mode', type: 'seg', label: 'Hasil', options: [['veo', 'Video AI Veo (Gemini, berbayar)'], ['slideshow', 'Slideshow gambar AI'], ['pollai', 'Video AI gratis (eksperimen)'], ['script', 'Skrip saja']], value: 'veo' }
@@ -303,7 +307,7 @@
     estimate(v) {
       const n = SCENES_FOR[v.dur] || 4, per = (+v.dur) / n;
       const items = [{ cap: 'vision', n: 1, plan: true }, { cap: 'text', n: 1, plan: true }];
-      if (v.mode !== 'script') items.push({ cap: 'edit', n });
+      if (v.mode !== 'script') items.push({ cap: 'edit', n, q: v.quality });
       const extra = [];
       if (v.mode === 'veo') extra.push({ label: 'Veo ' + n + ' klip × ' + clipLen(per) + ' dtk', idr: AI.veoCostIDR(n * clipLen(per)), gemini: true });
       return { items, extra };

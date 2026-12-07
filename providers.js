@@ -7,6 +7,7 @@
   const DEFAULT_GEM = 'gemini-3.8-flash, gemini-3.6-flash, gemini-3.5-flash-lite, gemini-3.1-flash-lite, gemini-2.5-flash';
   const DEFAULT_GROQ = 'openai/gpt-oss-120b, llama-3.3-70b-versatile, qwen/qwen3-32b';
   const DEFAULT_GEMIMG = 'gemini-3.1-flash-image-preview, gemini-3.1-flash-image, gemini-2.5-flash-image';
+  const DEFAULT_GEMIMG_PRO = 'gemini-3-pro-image, gemini-3-pro-image-preview';
   const DEFAULT_OAI = 'gpt-6.2-sol, gpt-6-luna, gpt-6.2-astra';
   const DEFAULT_VEO = 'veo-3.1-fast-generate-preview, veo-3.1-lite-generate-preview';
   // Harga Veo per detik (USD, 720p, dengan audio) dari halaman harga Gemini API, Des 2026.
@@ -23,6 +24,7 @@
     s.groq = s.groq || DEFAULT_GROQ;
     s.allowPaid = !!s.allowPaid;
     s.gemImg = s.gemImg || DEFAULT_GEMIMG;
+    s.gemImgPro = s.gemImgPro || DEFAULT_GEMIMG_PRO;
     s.oai = s.oai || DEFAULT_OAI;
     s.claude = s.claude || DEFAULT_CLAUDE;
     s.veo = s.veo || DEFAULT_VEO;
@@ -313,11 +315,22 @@
     return btoa(bin);
   }
   async function geminiImage(o) {
+    // Kualitas Pro dicoba dulu; kalau gagal, otomatis turun ke Standar.
+    if (o.quality === 'pro') {
+      try { return await geminiImageModels(o, list(S.gemImgPro)); }
+      catch (e) {
+        if (e.status === 401 || e.status === 403) throw e;
+        (o.log || (() => {}))('✗ Gemini Pro gagal (' + e.message + ') → pakai kualitas Standar', 'err');
+      }
+    }
+    return geminiImageModels(o, list(S.gemImg).filter((m) => !/pro-image/.test(m)));
+  }
+  async function geminiImageModels(o, models) {
     let last;
     const parts = [];
     for (const b of (o.images || [])) parts.push({ inline_data: { mime_type: b.type || 'image/jpeg', data: await blobToB64(b) } });
     parts.push({ text: o.prompt });
-    for (const model of list(S.gemImg)) {
+    for (const model of models) {
       const body = { contents: [{ role: 'user', parts }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: aspectOf(o.w, o.h) } } };
       try {
         const r = await http('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
@@ -333,7 +346,7 @@
         if (e.status === 401 || e.status === 403) throw e;
       }
     }
-    if (last && last.status === 429) last.message = 'kuota habis — gambar Gemini butuh billing aktif di Google AI Studio';
+    if (last && last.status === 429) last.message = models.some((m) => /pro-image/.test(m)) ? 'kuota model Pro habis atau belum tersedia untuk akunmu' : 'kuota habis — gambar Gemini butuh billing aktif di Google AI Studio';
     throw last;
   }
 
@@ -459,7 +472,7 @@
   }
 
   /* ---------- PERKIRAAN BIAYA PER PANGGILAN (untuk tombol Jalankan) ---------- */
-  function unitCost(cap) {
+  function unitCost(cap, quality) {
     const p = ordered(cap).filter((x) => x.ok())[0];
     if (!p) return { idr: 0, id: '', name: '-' };
     const rate = (budget() || {}).rate || 16700;
@@ -468,7 +481,7 @@
       gemini: 0.012,
       claude: /haiku/.test(cl) ? 0.001 : /sonnet/.test(cl) ? 0.015 : 0.028,
       openai: 0.02,
-      geminiimg: /2\.5-flash-image/.test(gi) ? 0.041 : /pro-image/.test(gi) ? 0.14 : 0.069
+      geminiimg: quality === 'pro' ? 0.137 : /2\.5-flash-image/.test(gi) ? 0.041 : /pro-image/.test(gi) ? 0.137 : 0.069
     }[p.id] || 0;
     return { idr: usd * rate, id: p.id, name: p.name, gemini: p.id === 'gemini' || p.id === 'geminiimg', pollen: p.id === 'pollnano' };
   }
@@ -514,7 +527,10 @@
         const j = await r.json();
         const imgs = (j.models || []).filter((m) => /image/.test(m.name) && !/imagen/.test(m.name) && (m.supportedGenerationMethods || []).includes('generateContent'))
           .map((m) => m.name.replace(/^models\//, '')).sort().reverse();
-        if (imgs.length) { S.gemImg = imgs.join(', '); save(); }
+        const std = imgs.filter((m) => !/pro-image/.test(m)), pro = imgs.filter((m) => /pro-image/.test(m));
+        if (std.length) S.gemImg = std.join(', ');
+        if (pro.length) S.gemImgPro = pro.join(', ');
+        save();
       } catch (e) {}
     },
     openai: async () => { await http('https://api.openai.com/v1/models', { headers: { authorization: 'Bearer ' + S.keys.openai } }, 20000); },
@@ -524,5 +540,5 @@
     hf: async () => { await http('https://huggingface.co/api/whoami-v2', { headers: { authorization: 'Bearer ' + S.keys.hf } }, 20000); }
   };
 
-  window.AI = { unitCost, veoCostIDR, veoPrice, DEFAULT_VEO, budget, saveBudget, S, save, run, parseJSON, TESTS, CHAINS, DEFAULT_GEM, DEFAULT_GROQ, DEFAULT_GEMIMG, DEFAULT_OAI, DEFAULT_CLAUDE, AIError };
+  window.AI = { DEFAULT_GEMIMG_PRO, unitCost, veoCostIDR, veoPrice, DEFAULT_VEO, budget, saveBudget, S, save, run, parseJSON, TESTS, CHAINS, DEFAULT_GEM, DEFAULT_GROQ, DEFAULT_GEMIMG, DEFAULT_OAI, DEFAULT_CLAUDE, AIError };
 })();

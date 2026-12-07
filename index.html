@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
 <header class="top">
@@ -100,7 +100,8 @@
       <label class="row"><input type="checkbox" id="o_paid"> Izinkan model berbayar Pollinations (pakai saldo pollen) bila model gratis gagal</label>
       <label>Model Gemini (urutan cadangan)<input id="o_gem" spellcheck="false"></label>
       <label>Model Groq (urutan cadangan)<input id="o_groq" spellcheck="false"></label>
-      <label>Model gambar Gemini (terisi otomatis saat tombol Tes Gemini ditekan)<input id="o_gemimg" spellcheck="false"></label>
+      <label>Model gambar Gemini Standar (terisi otomatis saat tombol Tes Gemini ditekan)<input id="o_gemimg" spellcheck="false"></label>
+      <label>Model gambar Gemini Pro<input id="o_gemimgpro" spellcheck="false"></label>
       <label>Model video Veo (urutan cadangan; fast ±Rp1.700/dtk, lite ±Rp850/dtk)<input id="o_veo" spellcheck="false"></label>
       <label>Model ChatGPT (urutan cadangan)<input id="o_oai" spellcheck="false"></label>
       <label>Model Claude (urutan cadangan; claude-haiku-5-5 jauh lebih murah)<input id="o_claude" spellcheck="false"></label>
@@ -109,7 +110,7 @@
 
     <h3>Pasang di iPhone</h3>
     <p class="muted">Buka app ini di Safari, ketuk tombol Bagikan, lalu pilih <b>Tambahkan ke Layar Utama</b>.</p>
-    <p class="muted" id="verLine">Versi app: 12 (foto contoh di foto marketplace)</p>
+    <p class="muted" id="verLine">Versi app: 13 (pilihan kualitas Standar / Pro)</p>
     <button class="btn ghost" id="forceUpdate" type="button">Cek & muat versi terbaru</button>
   </section>
 </main>
@@ -133,8 +134,8 @@
 </div>
 <div class="toast" id="toast" hidden></div>
 
-<script src="providers.js?v=12"></script>
-<script src="workflows.js?v=12"></script>
-<script src="app.js?v=12"></script>
+<script src="providers.js?v=13"></script>
+<script src="workflows.js?v=13"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>
