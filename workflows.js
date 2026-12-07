@@ -76,6 +76,7 @@
     title: 'Foto produk marketplace',
     desc: 'Foto produk rapi untuk Shopee, Tokopedia, TikTok Shop. Background diganti, produk tetap sama.',
     art: 'studio',
+    estimate: (v) => ({ items: [{ cap: 'vision', n: 1 }, { cap: 'edit', n: +v.n || 1 }] }),
     fields: [
       { id: 'photo', type: 'photos', label: 'Foto produk (boleh beberapa sisi, maks 4)', max: 4, required: true },
       { id: 'bg', type: 'seg', label: 'Background', options: [['putih', 'Putih polos'], ['abu', 'Studio abu'], ['kayu', 'Lantai kayu'], ['pantai', 'Pantai'], ['batu', 'Batu & air'], ['kaki', 'Dipakai model'], ['warna', 'Warna brand'], ['custom', 'Tulis sendiri']], value: 'putih' },
@@ -110,6 +111,7 @@
     title: 'Samakan dengan foto referensi',
     desc: 'Unggah foto produkmu dan foto referensi yang kamu suka. AI meniru gayanya ke produkmu.',
     art: 'ref',
+    estimate: (v) => ({ items: [{ cap: 'vision', n: 2 }, { cap: 'edit', n: +v.n || 1 }] }),
     fields: [
       { id: 'photo', type: 'photos', label: 'Foto produkmu (boleh beberapa sisi, maks 4)', max: 4, required: true },
       { id: 'refs', type: 'photos', label: 'Foto referensi gaya (1–4)', max: 4, required: true },
@@ -159,6 +161,7 @@
     title: 'Karosel Instagram & TikTok',
     desc: 'Ide konten, teks tiap slide, caption, hashtag, dan gambar slide yang siap posting.',
     art: 'carousel',
+    estimate: (v) => ({ items: [{ cap: 'vision', n: (v.photo || []).length ? 1 : 0 }, { cap: 'text', n: 1 }, { cap: (v.photo || []).length ? 'edit' : 'image', n: +v.count || 5 }] }),
     fields: [
       { id: 'photo', type: 'photos', label: 'Foto produk (disarankan, boleh beberapa sisi, maks 4)', max: 4 },
       { id: 'goal', type: 'seg', label: 'Tujuan konten', options: [['promo', 'Promo / diskon'], ['launch', 'Produk baru'], ['edu', 'Edukasi / tips'], ['why', 'Kenapa pilih kami'], ['ootd', 'Lookbook / OOTD']], value: 'promo' },
@@ -210,10 +213,14 @@
   };
 
   /* ================= WORKFLOW 4: Video komersial ================= */
+  /* Pembagian scene supaya durasi pas dengan pilihan dan klip Veo (4/6/8 dtk) tidak boros. */
+  const SCENES_FOR = { 8: 2, 15: 4, 30: 5 };
+  const clipLen = (sec) => [4, 6, 8].find((d) => d >= sec - 0.01) || 8;
+
   const W4 = {
     id: 'video',
     title: 'Video komersial pendek',
-    desc: 'Skrip, storyboard, voice over, lalu video untuk Reels/TikTok. Ada mode video gratis yang selalu jalan.',
+    desc: 'Skrip, storyboard, voice over, lalu video untuk Reels/TikTok dengan durasi sesuai pilihan.',
     art: 'video',
     fields: [
       { id: 'photo', type: 'photos', label: 'Foto produk (boleh beberapa sisi, maks 4)', max: 4, required: true },
@@ -221,62 +228,69 @@
       { id: 'dur', type: 'seg', label: 'Durasi', options: [['8', '8 detik'], ['15', '15 detik'], ['30', '30 detik']], value: '15' },
       { id: 'ratio', type: 'seg', label: 'Format', options: [['9:16', '9:16 Reels/TikTok'], ['1:1', '1:1'], ['16:9', '16:9 YouTube']], value: '9:16' },
       { id: 'info', type: 'textarea', label: 'Pesan utama', placeholder: 'contoh: sandal anti licin buat musim hujan, harga 59rb, gratis ongkir', required: true },
-      { id: 'mode', type: 'seg', label: 'Hasil', options: [['slideshow', 'Video gratis (slideshow AI)'], ['ai', 'Video AI (eksperimen)'], ['script', 'Skrip saja']], value: 'slideshow' }
+      { id: 'mode', type: 'seg', label: 'Hasil', options: [['veo', 'Video AI Veo (Gemini, berbayar)'], ['slideshow', 'Slideshow gambar AI'], ['pollai', 'Video AI gratis (eksperimen)'], ['script', 'Skrip saja']], value: 'veo' }
     ],
+    estimate(v) {
+      const n = SCENES_FOR[v.dur] || 4, per = (+v.dur) / n;
+      const items = [{ cap: 'vision', n: 1 }, { cap: 'text', n: 1 }];
+      if (v.mode !== 'script') items.push({ cap: 'edit', n });
+      const extra = [];
+      if (v.mode === 'veo') { const sec = n * clipLen(per); extra.push({ label: 'Veo ' + n + ' klip × ' + clipLen(per) + ' dtk', idr: AI.veoCostIDR(sec), gemini: true }); }
+      return { items, extra };
+    },
     async run(v, ctx) {
       const photos = v.photo, photo = photos[0], pb = photos.map((p) => p.blob);
       const info = await analyzeProduct(ctx, photos, v.info);
-      const scenesN = v.dur === '8' ? 3 : v.dur === '15' ? 4 : 6;
+      const total = +v.dur, scenesN = SCENES_FOR[v.dur] || 4, per = total / scenesN;
       ctx.step('Menulis skrip & storyboard');
       const r = await AI.run('text', {
         json: true,
         system: 'Kamu sutradara iklan pendek untuk TikTok/Reels brand sandal lokal Indonesia. Bahasa Indonesia natural. Jawab hanya JSON.',
         prompt: brand() + '\nProduk: ' + (info.name_id || '') + ' — ' + info.description_en + '\nPesan utama: ' + v.info +
-          '\nTujuan: ' + v.goal + '. Durasi total ' + v.dur + ' detik, ' + scenesN + ' scene, format ' + v.ratio + '. 2 detik pertama harus hook kuat.' +
-          '\nFormat JSON: {"title":"judul","hook":"kalimat hook","scenes":[{"seconds":angka,"shot_en":"English visual description of the shot featuring the product, cinematic, no text","on_screen_text":"teks di layar maks 6 kata","voiceover":"narasi singkat"}],' +
-          '"caption":"caption posting","hashtags":["8 hashtag"],"music":"saran jenis musik","video_prompt_en":"one English prompt (max 70 words) for an AI video model describing the whole ad clip with camera motion"}'
+          '\nTujuan: ' + v.goal + '. Durasi total ' + total + ' detik, tepat ' + scenesN + ' scene masing-masing ±' + per.toFixed(1) + ' detik, format ' + v.ratio + '. Scene pertama harus hook kuat.' +
+          '\nFormat JSON: {"title":"judul","hook":"kalimat hook","scenes":[{"seconds":angka,"shot_en":"English description of ONE continuous shot featuring the product, with camera motion (e.g. slow dolly-in, orbit), cinematic lighting, no text","on_screen_text":"teks di layar maks 6 kata","voiceover":"narasi singkat yang muat dalam durasi scene"}],' +
+          '"caption":"caption posting","hashtags":["8 hashtag"],"music":"saran jenis musik"}'
       }, ctx.log);
       const plan = r.data;
       const scenes = (plan.scenes || []).slice(0, scenesN);
       if (!scenes.length) throw new Error('AI tidak mengirim storyboard. Coba jalankan lagi atau ganti AI utama untuk menulis.');
+      // Durasi tiap scene disamakan supaya totalnya persis sesuai pilihan.
+      scenes.forEach((s) => { s.seconds = +(total / scenes.length).toFixed(2); });
       ctx.board(plan, scenes);
       const vo = scenes.map((s, i) => 'Scene ' + (i + 1) + ' (' + s.seconds + ' dtk)\nTeks layar: ' + s.on_screen_text + '\nVoice over: ' + s.voiceover).join('\n\n');
       ctx.text('Skrip voice over', 'Hook: ' + (plan.hook || '') + '\n\n' + vo + '\n\nMusik: ' + (plan.music || ''));
       ctx.text('Caption', (plan.caption || '') + '\n\n' + (plan.hashtags || []).map((t) => (t.startsWith('#') ? t : '#' + t)).join(' '));
       if (v.mode === 'script') return;
 
-      if (v.mode === 'ai') {
-        ctx.step('Membuat video AI (bisa 1–5 menit)');
-        try {
-          const vr = await AI.run('video', { prompt: plan.video_prompt_en + ' Product: ' + info.description_en, duration: Math.min(10, +v.dur), aspect: v.ratio }, ctx.log);
-          await ctx.addVideo(vr.blob, 'Video AI · ' + (plan.title || ''), vr);
-          return;
-        } catch (e) {
-          ctx.log('Video AI belum bisa (' + e.message + '). Lanjut buat video slideshow gratis.', 'err');
-        }
-      }
-
       const size = RATIOS[v.ratio];
-      const frames = [];
+      const segs = [];
       for (let i = 0; i < scenes.length; i++) {
-        ctx.step('Membuat gambar scene ' + (i + 1) + ' dari ' + scenes.length);
         const s = scenes[i];
+        ctx.step('Scene ' + (i + 1) + ' dari ' + scenes.length + ': gambar produk');
+        let key = null;
         try {
-          const res = await editOrGenerate(ctx, angleNote(photos.length) + 'Use the exact product from the input photo(s) (' + info.description_en + '), keep its design identical. ' + s.shot_en + '. Cinematic commercial still, photorealistic, no text.', pb, size, s.shot_en + ', featuring ' + info.description_en + ', cinematic, photorealistic, no text');
-          frames.push({ blob: res.blob, text: s.on_screen_text, seconds: Math.max(1.5, +s.seconds || (+v.dur / scenes.length)) });
-        } catch (e) {
-          if (!frames.length && i === scenes.length - 1) throw e;
-          ctx.log('Scene ' + (i + 1) + ' dilewati: ' + e.message, 'err');
-          if (frames.length) frames[frames.length - 1].seconds += Math.max(1.5, +s.seconds || 2);
-          else continue;
+          const res = await editOrGenerate(ctx, angleNote(photos.length) + 'Use the exact product from the input photo(s) (' + info.description_en + '), keep its design identical. ' + s.shot_en + '. Cinematic commercial still, first frame of the shot, photorealistic, no text.', pb, size, s.shot_en + ', featuring ' + info.description_en + ', cinematic, photorealistic, no text');
+          key = res.blob;
+        } catch (e) { ctx.log('Gambar scene ' + (i + 1) + ' gagal: ' + e.message, 'err'); }
+        let clip = null;
+        if (v.mode === 'veo' || v.mode === 'pollai') {
+          ctx.step('Scene ' + (i + 1) + ' dari ' + scenes.length + ': klip video ' + (v.mode === 'veo' ? '(Veo, ±1–3 menit)' : '(gratis, eksperimen)'));
+          try {
+            const vr = await AI.run('video', {
+              only: v.mode === 'veo' ? 'veo' : 'poll', image: v.mode === 'veo' ? key : null,
+              prompt: s.shot_en + '. Product: ' + info.description_en + '. Keep the product design exactly as in the image. Smooth cinematic camera motion, commercial look, no text, no subtitles.',
+              duration: v.mode === 'veo' ? clipLen(s.seconds) : s.seconds, aspect: v.ratio === '16:9' ? '16:9' : '9:16'
+            }, ctx.log);
+            clip = vr.blob;
+          } catch (e) { ctx.log('Klip scene ' + (i + 1) + ' gagal, scene ini memakai gambar bergerak: ' + e.message, 'err'); }
         }
+        if (!key && !clip) { if (segs.length) { segs[segs.length - 1].seconds += s.seconds; continue; } key = photo.blob; }
+        segs.push({ blob: key, video: clip, text: s.on_screen_text, seconds: s.seconds });
       }
-      if (!frames.length) throw new Error('gambar scene gagal dibuat');
-      // Foto produk asli dipakai sebagai cadangan bila sebagian scene gagal
-      if (frames.length < 2) frames.push({ blob: photo.blob, text: scenes[scenes.length - 1].on_screen_text, seconds: 2 });
-      ctx.step('Merender video di HP-mu');
-      const vid = await window.APP.renderSlideshow(frames, size, window.APP.brand().name || '', ctx.progress);
-      await ctx.addVideo(vid, 'Video slideshow · ' + (plan.title || ''), { provider: 'Render di perangkat' });
+      ctx.step('Menggabungkan ' + segs.length + ' scene jadi video ' + total + ' detik');
+      const vid = await window.APP.renderSlideshow(segs, size, window.APP.brand().name || '', ctx.progress);
+      const kind = v.mode === 'veo' ? 'Video Veo' : v.mode === 'pollai' ? 'Video AI' : 'Video slideshow';
+      await ctx.addVideo(vid, kind + ' ' + total + ' dtk · ' + (plan.title || ''), { provider: segs.filter((x) => x.video).length + ' klip AI + ' + segs.filter((x) => !x.video).length + ' gambar bergerak' });
     }
   };
 

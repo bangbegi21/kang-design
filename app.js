@@ -105,7 +105,8 @@
     $('#runTitle').textContent = current.title;
     $('#runDesc').textContent = current.desc;
     const form = $('#runForm');
-    form.innerHTML = current.fields.map(fieldHTML).join('') + '<button class="btn sun" type="submit" id="goBtn">Jalankan workflow</button>';
+    form.innerHTML = current.fields.map(fieldHTML).join('') + '<button class="btn sun" type="submit" id="goBtn">Jalankan workflow</button><div id="estLine" class="est"></div>';
+    form.oninput = form.onchange = () => updateEstimate();
     $('#runLog').hidden = true; $('#runLog').innerHTML = ''; $('#runOut').innerHTML = '';
     current.fields.filter((f) => f.type === 'photos').forEach((f) => {
       photoStore[f.id] = [];
@@ -124,13 +125,46 @@
           photoStore[f.id] = f.max > 1 ? photoStore[f.id].concat(fresh) : fresh;
         } catch (err) { toast('Foto tidak bisa dibaca, coba foto lain'); }
         e.target.value = '';
-        show();
+        show(); updateEstimate();
       });
       $('#t_' + f.id).addEventListener('click', (e) => {
-        if (e.target.closest('[data-clear]')) { photoStore[f.id] = []; show(); }
+        if (e.target.closest('[data-clear]')) { photoStore[f.id] = []; show(); updateEstimate(); }
       });
     });
     go('run');
+    updateEstimate();
+  }
+  function readLoose() {
+    const v = {};
+    for (const f of current.fields) {
+      if (f.type === 'photos') v[f.id] = photoStore[f.id] || [];
+      else if (f.type === 'seg') v[f.id] = ($(`input[name="f_${f.id}"]:checked`) || {}).value || f.value;
+      else if (f.type === 'checks') v[f.id] = [...document.querySelectorAll(`input[name="f_${f.id}"]:checked`)].map((x) => x.value);
+      else v[f.id] = ($('#f_' + f.id) || {}).value || '';
+    }
+    return v;
+  }
+  // Perkiraan biaya satu kali jalan, tampil di tombol dan berubah saat pilihan diganti.
+  function updateEstimate() {
+    if (!current || !current.estimate || running) return;
+    const est = current.estimate(readLoose());
+    let total = 0, gem = 0, pollen = false; const parts = [];
+    for (const it of est.items || []) {
+      if (!it.n) continue;
+      const u = AI.unitCost(it.cap); const c = u.idr * it.n;
+      total += c; if (u.gemini) gem += c; if (u.pollen) pollen = true;
+      parts.push(it.n + '× ' + ({ text: 'teks', vision: 'baca foto', image: 'gambar', edit: 'gambar' })[it.cap] + ' (' + (u.name || '-') + (c ? ', ' + rp(c) : ', gratis') + ')');
+    }
+    for (const x of est.extra || []) { total += x.idr; if (x.gemini) gem += x.idr; parts.push(x.label + ' (' + rp(x.idr) + ')'); }
+    const btn = $('#goBtn'); if (!btn) return;
+    btn.textContent = 'Jalankan workflow · ' + (total ? '±' + rp(total) : 'gratis') + (pollen ? ' + pollen' : '');
+    const b = AI.budget(); let warn = '';
+    if (gem && b) {
+      const left = b.start - (b.spent || 0);
+      warn = left < gem ? `<b class="bad">Saldo Gemini ±${rp(left)} kemungkinan tidak cukup. Top-up dulu atau ganti AI utama ke yang gratis.</b>` : `Sisa saldo Gemini setelah ini ±${rp(left - gem)}.`;
+    } else if (gem && !b) warn = 'Atur saldo Gemini di Pengaturan agar app bisa mengingatkan kalau saldo kurang.';
+    $('#estLine').innerHTML = 'Perkiraan: ' + esc(parts.join(' + ')) + (warn ? '<br>' + warn : '');
+    btn.classList.toggle('warn', !!(gem && b && b.start - (b.spent || 0) < gem));
   }
   function readForm() {
     const v = {};
@@ -149,6 +183,8 @@
     let v;
     try { v = readForm(); } catch (err) { toast(err.message); return; }
     running = true;
+    // Buka izin audio selagi masih dalam ketukan tombol (wajib di iPhone) supaya suara klip video ikut terekam.
+    try { if (!window.APP.audioCtx) window.APP.audioCtx = new (window.AudioContext || window.webkitAudioContext)(); window.APP.audioCtx.resume(); } catch (e) {}
     const btn = $('#goBtn'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Sedang bekerja…';
     const logEl = $('#runLog'); logEl.hidden = false; logEl.innerHTML = '';
     const out = $('#runOut'); out.innerHTML = '';
@@ -161,7 +197,7 @@
       console.error(err);
       ctx.log('Berhenti: ' + err.message, 'err step');
     } finally {
-      running = false; btn.disabled = false; btn.textContent = 'Jalankan lagi';
+      running = false; btn.disabled = false; updateEstimate();
     }
   });
 
@@ -353,13 +389,15 @@
     $('#o_paid').checked = S.allowPaid;
     $('#o_paid').onchange = (e) => { S.allowPaid = e.target.checked; AI.save(); };
     $('#o_gem').value = S.gem; $('#o_groq').value = S.groq;
+    $('#o_veo').value = S.veo;
+    $('#o_veo').onchange = (e) => { S.veo = e.target.value || AI.DEFAULT_VEO; AI.save(); };
     $('#o_gemimg').value = S.gemImg; $('#o_oai').value = S.oai; $('#o_claude').value = S.claude;
     $('#o_gemimg').onchange = (e) => { S.gemImg = e.target.value || AI.DEFAULT_GEMIMG; AI.save(); };
     $('#o_oai').onchange = (e) => { S.oai = e.target.value || AI.DEFAULT_OAI; AI.save(); };
     $('#o_claude').onchange = (e) => { S.claude = e.target.value || AI.DEFAULT_CLAUDE; AI.save(); };
     $('#o_gem').onchange = (e) => { S.gem = e.target.value || AI.DEFAULT_GEM; AI.save(); };
     $('#o_groq').onchange = (e) => { S.groq = e.target.value || AI.DEFAULT_GROQ; AI.save(); };
-    $('#resetModels').onclick = () => { S.gem = AI.DEFAULT_GEM; S.groq = AI.DEFAULT_GROQ; S.gemImg = AI.DEFAULT_GEMIMG; S.oai = AI.DEFAULT_OAI; S.claude = AI.DEFAULT_CLAUDE; AI.save(); bindOptions(); toast('Model dikembalikan'); };
+    $('#resetModels').onclick = () => { S.gem = AI.DEFAULT_GEM; S.groq = AI.DEFAULT_GROQ; S.gemImg = AI.DEFAULT_GEMIMG; S.veo = AI.DEFAULT_VEO; S.oai = AI.DEFAULT_OAI; S.claude = AI.DEFAULT_CLAUDE; AI.save(); bindOptions(); toast('Model dikembalikan'); };
   }
 
   /* ---------- Perkiraan saldo Gemini ---------- */
@@ -371,7 +409,7 @@
     $('#saldoRate').value = (b && b.rate) || 16700;
     if (!b) { chip.hidden = !S.keys.gemini; chip.textContent = 'Atur saldo Gemini'; chip.classList.remove('low'); $('#saldoNow').textContent = 'Belum diatur'; $('#saldoLog').textContent = ''; return; }
     const left = b.start - (b.spent || 0);
-    chip.hidden = false; chip.textContent = 'Gemini ±' + rp(left);
+    chip.hidden = false; chip.textContent = left > 0 ? 'Gemini ±' + rp(left) : 'Saldo Gemini habis?';
     chip.classList.toggle('low', left < b.start * 0.1);
     $('#saldoNow').textContent = 'Sisa ±' + rp(left) + ' dari ' + rp(b.start);
     const log = (b.log || []).slice(0, 8);
@@ -418,8 +456,10 @@
     return lines;
   }
   function drawCover(g, bmp, W, H, zoom, dx, dy) {
-    const k = Math.max(W / bmp.width, H / bmp.height) * (zoom || 1);
-    const w = bmp.width * k, h = bmp.height * k;
+    const iw = bmp.videoWidth || bmp.width, ih = bmp.videoHeight || bmp.height;
+    if (!iw || !ih) return;
+    const k = Math.max(W / iw, H / ih) * (zoom || 1);
+    const w = iw * k, h = ih * k;
     g.drawImage(bmp, (W - w) / 2 + (dx || 0), (H - h) / 2 + (dy || 0), w, h);
   }
   async function fontsReady() { try { await document.fonts.load('800 40px "Plus Jakarta Sans"'); await document.fonts.load('600 20px "Plus Jakarta Sans"'); } catch (e) {} }
@@ -465,23 +505,53 @@
     const W = Math.round(size[0] * k / 2) * 2, H = Math.round(size[1] * k / 2) * 2;
     const c = document.createElement('canvas'); c.width = W; c.height = H;
     const g = c.getContext('2d');
-    const bmps = await Promise.all(frames.map((f) => createImageBitmap(f.blob)));
+    // Tiap scene: klip video AI (bila ada) atau gambar yang digerakkan pelan.
+    const ac = window.APP.audioCtx || null;
+    const dest = ac && frames.some((f) => f.video) ? ac.createMediaStreamDestination() : null;
+    const media = await Promise.all(frames.map(async (f) => {
+      if (f.video) {
+        const el = document.createElement('video');
+        el.playsInline = true; el.setAttribute('playsinline', ''); el.loop = true; el.preload = 'auto'; el.muted = !dest;
+        el.src = URL.createObjectURL(f.video);
+        const ok = await new Promise((res) => { el.onloadeddata = () => res(true); el.onerror = () => res(false); setTimeout(() => res(el.readyState >= 2), 15000); el.load(); });
+        if (ok) {
+          if (dest) { try { ac.createMediaElementSource(el).connect(dest); } catch (e) { el.muted = true; } }
+          return { el };
+        }
+      }
+      return { bmp: await createImageBitmap(f.blob) };
+    }));
+    const bmps = media.map((m) => m.el || m.bmp);
+    // Kartu penutup (nama brand) termasuk dalam durasi total, jadi scene terakhir dipendekkan.
+    const endCard = 1.6;
+    frames = frames.map((f) => Object.assign({}, f));
+    const lastF = frames[frames.length - 1];
+    if (lastF.seconds > endCard + 1.5) lastF.seconds -= endCard;
     const times = []; let tot = 0;
     frames.forEach((f) => { times.push(tot); tot += f.seconds; });
-    const endCard = 1.6; const total = tot + endCard; const fade = 0.45;
+    const total = tot + (lastF.seconds !== undefined ? endCard : 0); const fade = 0.45;
     const mime = pickMime();
-    const stream = c.captureStream(30);
+    const vstream = c.captureStream(30);
+    const stream = dest ? new MediaStream(vstream.getVideoTracks().concat(dest.stream.getAudioTracks())) : vstream;
     const rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 5e6 } : undefined);
     const chunks = []; rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
     const done = new Promise((r) => { rec.onstop = r; });
 
+    const playing = new Set();
+    const startVid = (m) => {
+      if (m.started) return; m.started = true; playing.add(m.el);
+      try { m.el.currentTime = 0; } catch (e) {}
+      m.el.play().catch(() => { m.el.muted = true; m.el.play().catch(() => {}); });
+    };
     const drawScene = (i, t, alpha) => {
       const p = Math.min(1, Math.max(0, t / frames[i].seconds));
       g.globalAlpha = alpha;
-      const dir = i % 2 ? -1 : 1;
-      drawCover(g, bmps[i], W, H, 1.04 + 0.1 * p, dir * W * 0.03 * (p - 0.5), 0);
+      const m = media[i];
+      if (m.el) { if (alpha >= 1 || t > 0) startVid(m); drawCover(g, m.el, W, H, 1, 0, 0); }
+      else { const dir = i % 2 ? -1 : 1; drawCover(g, bmps[i], W, H, 1.04 + 0.1 * p, dir * W * 0.03 * (p - 0.5), 0); }
       g.globalAlpha = 1;
     };
+    let curScene = -1;
     const drawText = (txt, t) => {
       if (!txt) return;
       const a = Math.min(1, t / 0.35);
@@ -506,6 +576,7 @@
         g.textAlign = 'start'; g.globalAlpha = 1; return;
       }
       let i = 0; while (i < frames.length - 1 && t >= times[i + 1]) i++;
+      if (i !== curScene) { if (curScene >= 0 && media[curScene].el) media[curScene].el.pause(); curScene = i; }
       const lt = t - times[i];
       drawScene(i, lt, 1);
       const rem = frames[i].seconds - lt;
@@ -528,7 +599,8 @@
     });
     rec.stop();
     await done;
-    stream.getTracks().forEach((tr) => tr.stop());
+    playing.forEach((el) => { el.pause(); URL.revokeObjectURL(el.src); });
+    vstream.getTracks().forEach((tr) => tr.stop());
     return new Blob(chunks, { type: (mime || 'video/webm').split(';')[0] });
   }
 
