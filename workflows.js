@@ -108,48 +108,83 @@
   /* ================= WORKFLOW 2: Samakan dengan referensi ================= */
   const W2 = {
     id: 'reference',
-    title: 'Samakan dengan foto referensi',
-    desc: 'Unggah foto produkmu dan foto referensi yang kamu suka. AI meniru gayanya ke produkmu.',
+    title: 'Foto berdasarkan referensi',
+    desc: 'Unggah foto produkmu dan foto contoh yang kamu suka. AI membuat foto baru dengan suasana yang mirip, memakai produkmu.',
     art: 'ref',
     estimate: (v) => ({ items: [{ cap: 'vision', n: 2 }, { cap: 'edit', n: +v.n || 1 }] }),
     fields: [
       { id: 'photo', type: 'photos', label: 'Foto produkmu (boleh beberapa sisi, maks 4)', max: 4, required: true },
-      { id: 'refs', type: 'photos', label: 'Foto referensi gaya (1–4)', max: 4, required: true },
-      { id: 'copy', type: 'checks', label: 'Yang ditiru dari referensi', options: [['background', 'Background & lokasi'], ['lighting', 'Pencahayaan'], ['composition', 'Angle & komposisi'], ['color', 'Warna & mood'], ['props', 'Properti/aksesoris'], ['model', 'Model / pose']], value: ['background', 'lighting', 'composition', 'color', 'props'] },
+      { id: 'refs', type: 'photos', label: 'Foto contoh / referensi (1–4)', max: 4, required: true },
+      { id: 'people', type: 'seg', label: 'Orang di foto contoh', options: [['similar', 'Ganti orang lain yang mirip tipenya'], ['same', 'Usahakan mirip orangnya'], ['none', 'Tanpa orang, produk saja']], value: 'similar' },
+      { id: 'copy', type: 'checks', label: 'Yang ditiru dari foto contoh', options: [['location', 'Tempat & background'], ['lighting', 'Pencahayaan'], ['pose', 'Pose & gaya orang'], ['composition', 'Angle kamera & komposisi'], ['color', 'Warna & mood'], ['props', 'Properti / aksesoris'], ['outfit', 'Gaya pakaian']], value: ['location', 'lighting', 'pose', 'composition', 'color', 'props'] },
+      { id: 'close', type: 'seg', label: 'Seberapa mirip', options: [['loose', 'Mirip suasananya saja'], ['close', 'Cukup mirip, tapi bukan copy']], value: 'loose' },
       { id: 'ratio', type: 'seg', label: 'Ukuran', options: [['1:1', '1:1'], ['4:5', '4:5 feed'], ['9:16', '9:16 story']], value: '4:5' },
       { id: 'n', type: 'seg', label: 'Jumlah variasi', options: [['1', '1'], ['2', '2'], ['3', '3']], value: '2' },
-      { id: 'notes', type: 'textarea', label: 'Catatan tambahan (opsional)', placeholder: 'contoh: buat lebih cerah, jangan ada orang' }
+      { id: 'notes', type: 'textarea', label: 'Catatan tambahan (opsional)', placeholder: 'contoh: anak laki-laki umur 6 tahun, suasana pagi, lebih cerah' }
     ],
     async run(v, ctx) {
       const photos = v.photo, np = photos.length;
       const info = await analyzeProduct(ctx, photos, '');
-      ctx.step('Membaca gaya foto referensi');
-      let style;
+      ctx.step('Membaca foto contoh: tempat, orang, pose, suasana');
+      let ref = {};
       try {
         const r = await AI.run('vision', {
           json: true, temperature: 0.3, images: v.refs.map((x) => x.dataUrl),
-          prompt: 'These are style reference photos for a product shoot. Ignore the products in them; analyse only the visual style. Answer in JSON with keys: ' +
-            '"summary_id" (2 short Indonesian sentences describing the style for the seller), "background", "lighting", "composition" (camera angle, distance, framing), ' +
-            '"color" (palette and colour grading), "props", "model" (people/pose if any, else "none"), "mood".'
+          prompt: 'These are reference photos for a footwear promo shoot. Describe them so a photographer can shoot a SIMILAR (not identical) new photo. Ignore the exact product in them. Answer in JSON with keys: ' +
+            '"has_people" (true/false), "people" (English: how many, age group, gender, look, e.g. "one Indonesian girl about 6 years old"), ' +
+            '"pose" (English: body pose, action, where the feet are, how the footwear is shown), "outfit" (English: clothing style and colours), ' +
+            '"location" (English: place and background), "lighting" (English), "composition" (English: camera angle, distance, framing, focus), ' +
+            '"color" (English: palette and colour grading), "props" (English), "mood" (English, a few words), ' +
+            '"summary_id" (2 short Indonesian sentences describing the scene for the seller).'
         }, ctx.log);
-        style = r.data;
-        ctx.text('Gaya yang ditiru', style.summary_id || '');
+        ref = r.data || {};
       } catch (e) {
-        ctx.log('Analisis referensi gagal, AI edit akan membaca referensi langsung', 'err');
-        style = {};
+        ctx.log('Foto contoh tidak bisa dibaca dengan rinci, AI gambar akan melihat contohnya langsung', 'err');
       }
-      const pick = (v.copy || []).map((k) => style[k] ? k + ': ' + style[k] : '').filter(Boolean).join('; ');
+      const has = (k) => (v.copy || []).includes(k) && ref[k];
+      // Bagian orang: inilah yang menentukan apakah ada model di foto.
+      let person = '';
+      const b = window.APP.brand();
+      if (v.people === 'none') person = 'No people in the photo; show the product on its own (placed naturally in the scene).';
+      else if (ref.has_people === false && !/orang|anak|model|kid|child|person/i.test(v.notes || '')) person = 'No people needed unless the notes ask for them.';
+      else {
+        const who = ref.people || ('a person matching the brand target' + (b.target ? ' (' + b.target + ')' : ''));
+        person = (v.people === 'same'
+          ? 'Include a model who looks similar to the person in the reference (' + who + '), similar age, look and styling.'
+          : 'Include a DIFFERENT person of the same type as the reference (' + who + '): same age group and gender, but a new face, new hairstyle and a different individual, not a copy of the reference person.') +
+          ' The person is WEARING THE PRODUCT on their feet, clearly visible and in focus.' +
+          (has('pose') ? ' Pose similar to the reference: ' + ref.pose + ' (natural variation is fine).' : ' Natural, relaxed pose that shows the footwear well.') +
+          (has('outfit') ? ' Outfit in a similar style: ' + ref.outfit + '.' : ' Casual outfit that suits the product.') +
+          ' Wholesome, age-appropriate, fully clothed, natural expression.';
+      }
+      const scene = [
+        has('location') ? 'Setting similar to: ' + ref.location : '',
+        has('lighting') ? 'Lighting: ' + ref.lighting : '',
+        has('composition') ? 'Camera and framing similar to: ' + ref.composition : '',
+        has('color') ? 'Colour and mood: ' + ref.color + (ref.mood ? ', ' + ref.mood : '') : '',
+        has('props') ? 'Props like: ' + ref.props : ''
+      ].filter(Boolean).join('. ');
+      const sendRefs = v.close === 'close' || !ref.location;
       const prodRef = np > 1 ? 'Images 1-' + np + ' show the PRODUCT from different sides' : 'Image 1 is the PRODUCT';
-      const prompt = prodRef + '. The remaining images are STYLE REFERENCES only. ' +
-        'Create a new photo of the exact product (' + info.description_en + '), keeping its shape, colours, straps, logo and texture identical. ' +
-        'Match the references in: ' + ((v.copy || []).join(', ') || 'overall style') + '. ' + (pick ? 'Style details: ' + pick + '. ' : '') +
-        'Do NOT copy the products shown in the references. Photorealistic, high detail, ' + v.ratio + ' framing, no text, no watermark. ' + (v.notes || '');
-      const fallback = 'Photo of ' + info.description_en + '. ' + (pick || '') + '. Photorealistic, high detail, no text.';
+      const intro = sendRefs
+        ? prodRef + '; the last ' + v.refs.length + ' image(s) are MOOD REFERENCES: take inspiration from them, but create a NEW, different photo, not a copy. '
+        : prodRef + '. ';
+      const base = intro + 'Create a photorealistic promotional photo featuring this exact product (' + info.description_en + '). ' +
+        'The product must be IDENTICAL to the product photos: same shape, colours, straps, logo, sole and texture. Do not use the footwear from the references. ' +
+        person + ' ' + (scene ? scene + '. ' : '') +
+        'Professional commercial photography, sharp focus on the product, ' + v.ratio + ' framing, no text, no watermark. ' + (v.notes ? 'Extra request from the seller: ' + v.notes : '');
+      const fallback = 'Promotional photo of ' + info.description_en + '. ' + person + ' ' + scene + '. Photorealistic, no text.';
+      const plan = (ref.summary_id ? 'Foto contoh: ' + ref.summary_id + '\n\n' : '') + 'Yang akan dibuat: ' +
+        (v.people === 'none' ? 'produk saja tanpa orang' : (ref.has_people === false ? 'tanpa orang (foto contoh tidak ada orangnya)' : (v.people === 'same' ? 'model yang mirip dengan foto contoh' : 'orang lain yang mirip tipenya')) + ' memakai sandalmu') +
+        ', ' + (v.close === 'close' ? 'cukup mirip dengan foto contoh' : 'mirip suasananya saja') + '.';
+      ctx.text('Rencana foto', plan);
+      const variations = ['', ' Use a slightly different camera angle and pose from the first version.', ' Try a closer shot that highlights the product on the feet.'];
       const size = RATIOS[v.ratio];
       const n = +v.n;
       for (let i = 0; i < n; i++) {
         ctx.step('Membuat foto ' + (i + 1) + ' dari ' + n);
-        const r = await editOrGenerate(ctx, prompt, photos.map((p) => p.blob).concat(v.refs.map((x) => x.blob)), size, fallback);
+        const imgs = photos.map((p) => p.blob).concat(sendRefs ? v.refs.map((x) => x.blob) : []);
+        const r = await editOrGenerate(ctx, base + (variations[i] || ''), imgs, size, fallback);
         await ctx.addImage(r.blob, W2.title, r);
       }
     }
