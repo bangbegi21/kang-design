@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=14">
 </head>
 <body>
 <header class="top">
@@ -24,6 +24,10 @@
 </header>
 
 <main>
+  <div class="bk-banner" id="bkBanner" hidden>
+    <div><b>Waktunya backup mingguan</b><br><span id="bkBannerTxt">Simpan data app ke folder backup di app File.</span></div>
+    <div class="bk-acts"><button class="btn sun" type="button" id="bkBannerGo">Menyiapkan…</button><button class="btn ghost" type="button" id="bkBannerLater">Nanti</button></div>
+  </div>
   <!-- BERANDA -->
   <section class="view" id="v-home">
     <div class="hero">
@@ -108,9 +112,22 @@
     </div>
     <button class="btn ghost" id="resetModels" type="button">Kembalikan model default</button>
 
+    <h3>Backup & pulihkan</h3>
+    <div class="key" id="bkBox">
+      <div class="key-h"><b id="bkLast">Belum pernah backup</b></div>
+      <small>Data app (pengaturan, profil brand, saldo Gemini, dan semua hasil gambar/video) tersimpan di HP ini saja. Kalau ikon app terhapus, datanya ikut hilang. Simpan backup ke folder pilihanmu di app <b>File</b>.</small>
+      <small>Catatan iPhone: app web tidak diizinkan menyimpan file sendiri di latar belakang. Jadi setiap minggu app akan <b>mengingatkan</b>, kamu cukup ketuk sekali, pilih <b>Simpan ke File</b>, lalu folder backup-mu. Biasanya iPhone mengingat folder terakhir.</small>
+      <label class="row"><input type="checkbox" id="bkRemind"> Ingatkan backup setiap minggu</label>
+      <label class="row"><input type="checkbox" id="bkMedia"> Sertakan hasil gambar & video (file jadi lebih besar)</label>
+      <label class="row"><input type="checkbox" id="bkKeys"> Sertakan API key (hati-hati: jangan bagikan file backup ke orang lain)</label>
+      <button class="btn sun" type="button" id="bkGo">Backup sekarang</button>
+      <label class="btn ghost" style="cursor:pointer">Pulihkan dari file backup<input type="file" id="bkFile" accept=".json,application/json" hidden></label>
+      <small id="bkMsg"></small>
+    </div>
+
     <h3>Pasang di iPhone</h3>
     <p class="muted">Buka app ini di Safari, ketuk tombol Bagikan, lalu pilih <b>Tambahkan ke Layar Utama</b>.</p>
-    <p class="muted" id="verLine">Versi app: 13 (pilihan kualitas Standar / Pro)</p>
+    <p class="muted" id="verLine">Versi app: 14 (backup mingguan)</p>
     <button class="btn ghost" id="forceUpdate" type="button">Cek & muat versi terbaru</button>
   </section>
 </main>
@@ -134,8 +151,8 @@
 </div>
 <div class="toast" id="toast" hidden></div>
 
-<script src="providers.js?v=13"></script>
-<script src="workflows.js?v=13"></script>
-<script src="app.js?v=13"></script>
+<script src="providers.js?v=14"></script>
+<script src="workflows.js?v=14"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>

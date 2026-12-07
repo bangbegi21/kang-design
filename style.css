@@ -121,3 +121,9 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid v
 .plan label.grp{margin-top:8px;padding-top:10px;border-top:2px dashed var(--line)}
 .plan textarea{min-height:0}
 .plan-acts{display:flex;flex-wrap:wrap;gap:8px}
+.bk-banner{margin:14px 0 0;border:2px solid var(--ink);background:var(--sun);color:#181614;border-radius:16px;padding:12px 14px;display:grid;gap:10px}
+.bk-acts{display:flex;gap:8px;flex-wrap:wrap}
+.bk-banner .btn.ghost{color:#181614;border-color:#181614}
+.bk-banner .btn.sun{background:#181614;color:#fff}
+#bkBox label.row{display:flex;gap:10px;align-items:flex-start;font-size:15px}
+#bkBox label.row input{width:22px;height:22px;flex:none}

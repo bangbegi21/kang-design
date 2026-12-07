@@ -653,9 +653,109 @@
     return new Blob(chunks, { type: (mime || 'video/webm').split(';')[0] });
   }
 
+  /* ---------- Backup & pulihkan ----------
+     iPhone tidak mengizinkan app web menulis file sendiri di latar belakang.
+     Jadi file backup disiapkan dulu, lalu satu ketukan membuka lembar Bagikan → Simpan ke File. */
+  const BK_KEY = 'kd_backup';
+  const bkState = () => { try { return Object.assign({ remind: true, media: true, keys: false }, JSON.parse(localStorage.getItem(BK_KEY) || '{}')); } catch (e) { return { remind: true, media: true, keys: false }; } };
+  const bkSave = (st) => { try { localStorage.setItem(BK_KEY, JSON.stringify(st)); } catch (e) {} };
+  const blobToDataURL = (b) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
+  let bkFileCache = null;
+  async function prepareBackup() {
+    const st = bkState();
+    const ls = {};
+    ['kd_settings', 'kd_brand', 'kd_budget'].forEach((k) => { const v = localStorage.getItem(k); if (v) ls[k] = v; });
+    if (ls.kd_settings && !st.keys) { try { const o = JSON.parse(ls.kd_settings); o.keys = {}; ls.kd_settings = JSON.stringify(o); } catch (e) {} }
+    const items = [];
+    if (st.media) for (const it of await dbAll()) items.push({ kind: it.kind, title: it.title, wf: it.wf, created: it.created, data: await blobToDataURL(it.blob) });
+    const data = { app: 'kang-design', version: 1, created: Date.now(), withKeys: !!st.keys, localStorage: ls, items };
+    const d = new Date(); const pad = (n) => String(n).padStart(2, '0');
+    const name = 'kangdesign-backup-' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + '.json';
+    bkFileCache = new File([JSON.stringify(data)], name, { type: 'application/json' });
+    return bkFileCache;
+  }
+  async function deliverBackup(file) {
+    // Dipanggil langsung dari ketukan supaya iPhone mau membuka lembar Bagikan.
+    let ok = false;
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: 'Backup Kang Design' }); ok = true; }
+      catch (e) { if (e.name === 'AbortError') return false; }
+    }
+    if (!ok) { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); ok = true; }
+    const st = bkState(); st.last = Date.now(); bkSave(st); bkFileCache = null;
+    renderBackup(); $('#bkBanner').hidden = true; toast('Backup tersimpan');
+    return true;
+  }
+  const mb = (n) => (n / 1048576).toFixed(n > 10485760 ? 0 : 1) + ' MB';
+  function renderBackup() {
+    const st = bkState();
+    $('#bkLast').textContent = st.last ? 'Backup terakhir: ' + new Date(st.last).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : 'Belum pernah backup';
+    $('#bkRemind').checked = st.remind; $('#bkMedia').checked = st.media; $('#bkKeys').checked = st.keys;
+  }
+  async function bindBackup() {
+    renderBackup();
+    ['remind', 'media', 'keys'].forEach((k) => {
+      $('#bk' + k[0].toUpperCase() + k.slice(1)).onchange = (e) => { const st = bkState(); st[k] = e.target.checked; bkSave(st); bkFileCache = null; resetGo(); };
+    });
+    const bkGo = $('#bkGo');
+    const resetGo = () => { bkGo.disabled = false; bkGo.textContent = 'Backup sekarang'; };
+    bkGo.onclick = async () => {
+      if (bkFileCache) { await deliverBackup(bkFileCache); resetGo(); return; }
+      bkGo.disabled = true; bkGo.innerHTML = '<span class="spin"></span> Menyiapkan file…';
+      try {
+        const f = await prepareBackup();
+        bkGo.disabled = false; bkGo.textContent = 'Simpan file backup (' + mb(f.size) + ')';
+        $('#bkMsg').textContent = 'File siap. Ketuk tombol di atas, pilih "Simpan ke File", lalu folder backup-mu.';
+      } catch (e) { resetGo(); $('#bkMsg').textContent = 'Gagal menyiapkan backup: ' + e.message; }
+    };
+    // Pulihkan: ketuk dua kali untuk konfirmasi supaya tidak tertimpa tanpa sengaja.
+    $('#bkFile').onchange = async (e) => {
+      const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+      try {
+        const data = JSON.parse(await f.text());
+        if (data.app !== 'kang-design') throw new Error('ini bukan file backup Kang Design');
+        const when = new Date(data.created).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+        $('#bkMsg').innerHTML = '';
+        const msg = document.createElement('span'); msg.textContent = 'Backup tanggal ' + when + ' berisi ' + (data.items || []).length + ' hasil' + (data.withKeys ? ' dan API key' : '') + '. Pengaturan di HP ini akan diganti. ';
+        const yes = document.createElement('button'); yes.type = 'button'; yes.className = 'btn sun'; yes.textContent = 'Ya, pulihkan';
+        $('#bkMsg').append(msg, yes);
+        yes.onclick = async () => {
+          yes.disabled = true; yes.innerHTML = '<span class="spin"></span> Memulihkan…';
+          const cur = (() => { try { return JSON.parse(localStorage.getItem('kd_settings') || '{}'); } catch (e2) { return {}; } })();
+          Object.entries(data.localStorage || {}).forEach(([k, v]) => {
+            if (k === 'kd_settings' && !data.withKeys) { try { const o = JSON.parse(v); o.keys = cur.keys || {}; v = JSON.stringify(o); } catch (e2) {} }
+            localStorage.setItem(k, v);
+          });
+          const have = new Set((await dbAll()).map((x) => x.created + '|' + x.title));
+          let n = 0;
+          for (const it of data.items || []) {
+            if (have.has(it.created + '|' + it.title)) continue;
+            const blob = await (await fetch(it.data)).blob();
+            await dbPut({ kind: it.kind, title: it.title, wf: it.wf, created: it.created, blob }); n++;
+          }
+          $('#bkMsg').textContent = 'Berhasil dipulihkan (' + n + ' hasil ditambahkan). App dimuat ulang…';
+          setTimeout(() => location.reload(), 1200);
+        };
+      } catch (err) { $('#bkMsg').textContent = 'File tidak bisa dipulihkan: ' + err.message; }
+    };
+    // Pengingat mingguan saat app dibuka.
+    const st = bkState();
+    const hasData = Object.values(S.keys).some(Boolean) || localStorage.getItem('kd_brand') || (await dbAll()).length;
+    if (st.remind && hasData && (!st.last || Date.now() - st.last >= 7 * 864e5)) {
+      if (st.snooze && Date.now() < st.snooze) return;
+      const banner = $('#bkBanner'), bgo = $('#bkBannerGo');
+      banner.hidden = false; bgo.disabled = true;
+      $('#bkBannerTxt').textContent = st.last ? 'Backup terakhir ' + Math.floor((Date.now() - st.last) / 864e5) + ' hari lalu. Simpan ke folder backup di app File.' : 'Belum pernah backup. Simpan data app ke folder backup di app File.';
+      try { const f = await prepareBackup(); bgo.disabled = false; bgo.textContent = 'Backup sekarang (' + mb(f.size) + ')'; }
+      catch (e) { bgo.disabled = false; bgo.textContent = 'Buka pengaturan backup'; bgo.onclick = () => go('settings'); }
+      bgo.onclick = bgo.onclick || (async () => { if (bkFileCache) await deliverBackup(bkFileCache); else go('settings'); });
+      $('#bkBannerLater').onclick = () => { const s2 = bkState(); s2.snooze = Date.now() + 864e5; bkSave(s2); banner.hidden = true; };
+    }
+  }
+
   /* ---------- Mulai ---------- */
   window.APP = { brand, overlayText, renderSlideshow, toast };
-  renderHome(); renderKeys(); renderPrefs(); bindBrand(); bindOptions(); bindSaldo();
+  renderHome(); renderKeys(); renderPrefs(); bindBrand(); bindOptions(); bindSaldo(); bindBackup();
   go(location.hash.slice(1) || 'home');
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => reg.update()).catch(() => {});
