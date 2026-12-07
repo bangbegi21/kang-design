@@ -133,6 +133,7 @@
     let last;
     for (const model of list(S.gem)) {
       const parts = (o.images || []).map((d) => { const p = dataUrlParts(d); return { inline_data: { mime_type: p.mime, data: p.b64 } }; });
+      if (o.video) parts.unshift({ inline_data: { mime_type: o.video.mime, data: o.video.b64 } });
       parts.push({ text: o.prompt });
       const body = { contents: [{ role: 'user', parts }], generationConfig: { temperature: o.temperature ?? 0.8 } };
       if (o.system) body.system_instruction = { parts: [{ text: o.system }] };
@@ -140,7 +141,7 @@
       try {
         const r = await http('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
           method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body)
-        });
+        }, o.video ? 180000 : 90000);
         const j = await r.json();
         trackGemini(model, j.usageMetadata, false);
         const txt = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
@@ -509,6 +510,14 @@
     const status = usd ? 'paid' : FREE_IDS.includes(p.id) ? 'free' : 'unknown';
     return { idr: usd * rate, id: p.id, name: p.name, status, gemini: p.id === 'gemini' || p.id === 'geminiimg', pollen: p.id === 'pollnano' };
   }
+  // Gemini membaca video ±300 token per detik (gambar + suara). Ini hanya biaya membaca videonya;
+  // biaya jawaban dihitung terpisah seperti baca foto biasa.
+  function videoReadIDR(seconds) {
+    const rate = (budget() || {}).rate || 16700;
+    const m = list(S.gem)[0] || '';
+    const pr = (GEM_PRICES.find(([re]) => re.test(m)) || [0, { i: 1.5 }])[1];
+    return seconds * 300 * pr.i / 1e6 * rate + unitCost('vision').idr;
+  }
   function veoCostIDR(seconds) {
     const rate = (budget() || {}).rate || 16700;
     return seconds * veoPrice(list(S.veo)[0] || '') * rate;
@@ -579,5 +588,5 @@
     hf: async () => { await http('https://huggingface.co/api/whoami-v2', { headers: { authorization: 'Bearer ' + S.keys.hf } }, 20000); }
   };
 
-  window.AI = { PRICE_DATE, http, DEFAULT_GEMIMG_PRO, unitCost, veoCostIDR, veoPrice, DEFAULT_VEO, budget, saveBudget, S, save, run, parseJSON, TESTS, CHAINS, DEFAULT_GEM, DEFAULT_GROQ, DEFAULT_GEMIMG, DEFAULT_OAI, DEFAULT_CLAUDE, AIError };
+  window.AI = { videoReadIDR, PRICE_DATE, http, DEFAULT_GEMIMG_PRO, unitCost, veoCostIDR, veoPrice, DEFAULT_VEO, budget, saveBudget, S, save, run, parseJSON, TESTS, CHAINS, DEFAULT_GEM, DEFAULT_GROQ, DEFAULT_GEMIMG, DEFAULT_OAI, DEFAULT_CLAUDE, AIError };
 })();

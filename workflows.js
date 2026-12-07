@@ -316,6 +316,7 @@
     makeLabel: 'video',
     fields: [
       { id: 'photo', type: 'photos', label: 'Foto produk (boleh beberapa sisi, maks 4)', max: 4, required: true },
+      { id: 'refvid', type: 'video', label: 'Video referensi (opsional). AI meniru alur, gerakan kamera & tempo-nya, bukan menyalin. Maks 60 detik pertama yang dibaca' },
       { id: 'goal', type: 'seg', label: 'Tujuan', options: [['promo', 'Promo'], ['launch', 'Produk baru'], ['story', 'Storytelling brand'], ['feature', 'Pamer keunggulan']], value: 'promo' },
       { id: 'dur', type: 'seg', label: 'Durasi', options: [['8', '8 detik'], ['15', '15 detik'], ['30', '30 detik']], value: '15' },
       { id: 'quality', type: 'seg', label: 'Kualitas gambar (Gemini)', options: [['std', 'Standar ±Rp1.150/gambar'], ['pro', 'Pro ±Rp2.300/gambar, lebih detail']], value: 'std' },
@@ -326,21 +327,46 @@
     estimate(v) {
       const n = SCENES_FOR[v.dur] || 4, per = (+v.dur) / n;
       const items = [{ cap: 'vision', n: 1, plan: true }, { cap: 'text', n: 1, plan: true }];
-      if (v.mode !== 'script') items.push({ cap: 'edit', n, q: v.quality });
       const extra = [];
+      const rv = (v.refvid || [])[0];
+      if (rv) {
+        if (rv.video && AI.S.keys.gemini) extra.push({ label: 'Analisis video referensi ' + Math.round(rv.read) + ' dtk', idr: AI.videoReadIDR(rv.read), gemini: true, plan: true });
+        else items.push({ cap: 'vision', n: 1, plan: true, unit: 'baca video (cuplikan gambar)' });
+      }
+      if (v.mode !== 'script') items.push({ cap: 'edit', n, q: v.quality });
       if (v.mode === 'veo') extra.push({ label: 'Veo ' + n + ' klip × ' + clipLen(per) + ' dtk', idr: AI.veoCostIDR(n * clipLen(per)), gemini: true });
       return { items, extra };
     },
     async plan(v, ctx) {
       const info = await analyzeProduct(ctx, v.photo, v.info);
       const total = +v.dur, n = SCENES_FOR[v.dur] || 4, per = total / n;
+      // Langkah opsional: baca alur video referensi (urutan shot, gerakan kamera, tempo, mood).
+      let ref = null;
+      const rv = (v.refvid || [])[0];
+      if (rv) {
+        ctx.step('Membaca alur video referensi (' + Math.round(rv.read) + ' detik)');
+        const ask = 'Kamu editor video iklan. Ini video referensi (contoh gaya) berdurasi ±' + Math.round(rv.read) + ' detik. Bedah strukturnya supaya bisa ditiru untuk produk lain. Abaikan merek, logo, wajah dan produk di video itu. ' +
+          'Jawab JSON Bahasa Indonesia: {"ringkasan":"1 kalimat","alur":"struktur cerita, mis. Hook → masalah → solusi → detail → ajakan","hook":"teknik 2 detik pertama","tempo":"jumlah potongan, rata-rata detik per shot, cepat/lambat","shots":[{"waktu":"0-2 dtk","jenis":"close-up/medium/wide/POV/dll","kamera":"diam/dolly/pan/handheld/orbit/dll","aksi":"apa yang terjadi","transisi":"cut/whip/match cut/dll"}],"gaya_visual":"warna, cahaya, lokasi, grading","teks_layar":"gaya & posisi teks","musik_audio":"jenis musik/suara, irama"}';
+        const tries = [];
+        if (rv.video && AI.S.keys.gemini) tries.push({ only: 'gemini', video: rv.video, label: 'video utuh' });
+        tries.push({ images: rv.frames.map((f) => f.dataUrl), label: 'cuplikan', pre: 'Gambar-gambar ini adalah ' + rv.frames.length + ' cuplikan berurutan dari video tersebut pada detik: ' + rv.frames.map((f) => f.t.toFixed(1)).join(', ') + '. ' });
+        for (const t of tries) {
+          try {
+            const r = await AI.run('vision', { json: true, temperature: 0.2, only: t.only, video: t.video, images: t.images, prompt: (t.pre || '') + ask }, ctx.log);
+            ref = r.data || null; if (ref) { ctx.log('Video referensi terbaca (' + t.label + ')', 'ok'); break; }
+          } catch (e) { ctx.log('Membaca video referensi (' + t.label + ') gagal: ' + e.message, 'err'); }
+        }
+        if (!ref) ctx.log('Video referensi tidak terbaca, storyboard dibuat tanpa referensi', 'err step');
+      }
       ctx.step('Menulis skrip & storyboard');
+      const refText = ref ? '\nVIDEO REFERENSI (tiru alur, hook, tempo, jenis shot, gerakan kamera, transisi dan gayanya; sesuaikan dengan produk penjual dan jumlah scene; JANGAN menyalin merek, orang atau produk di video itu):\n' + JSON.stringify(ref).slice(0, 4000) : '';
       const req = {
         json: true,
-        system: 'Kamu sutradara iklan pendek untuk TikTok/Reels brand sandal lokal Indonesia. Bahasa Indonesia natural. Jawab hanya JSON.',
+        system: 'Kamu sutradara iklan pendek untuk TikTok/Reels brand sandal lokal Indonesia. Kamu menyusun storyboard yang runtut: setiap scene punya peran jelas dalam alur cerita dan terhubung mulus ke scene berikutnya. Bahasa Indonesia natural. Jawab hanya JSON.',
         prompt: brand() + '\nProduk: ' + (info.name_id || '') + ' — ' + (info.description_id || info.description_en) + '\nPesan utama & catatan penjual (wajib diikuti, termasuk detail model): ' + v.info +
-          '\nTujuan: ' + v.goal + '. Durasi total ' + total + ' detik, tepat ' + n + ' scene masing-masing ±' + per.toFixed(1) + ' detik, format ' + v.ratio + (v.ratio === '1:1' ? ' (produk & orang selalu di tengah frame karena video dipotong kotak)' : '') + '. Scene pertama hook kuat.' +
-          '\nFormat JSON: {"title":"judul","scenes":[{"visual":"deskripsi SATU shot berkesinambungan dalam Bahasa Indonesia: apa yang terlihat, siapa (jika ada), gerakan kamera, cahaya; produk terlihat jelas","on_screen_text":"teks di layar maks 6 kata","voiceover":"narasi singkat yang muat dalam durasi scene"}],"caption":"caption posting","hashtags":["8 hashtag"],"music":"saran jenis musik"}'
+          '\nTujuan: ' + v.goal + '. Durasi total ' + total + ' detik, tepat ' + n + ' scene masing-masing ±' + per.toFixed(1) + ' detik, format ' + v.ratio + (v.ratio === '1:1' ? ' (produk & orang selalu di tengah frame karena video dipotong kotak)' : '') + '.' + refText +
+          '\nAturan: scene 1 adalah hook kuat (berhenti scroll dalam 2 detik), scene terakhir ajakan bertindak. Produk penjual terlihat jelas di setiap scene. Orang, lokasi, warna dan cahaya KONSISTEN di semua scene. Setiap scene satu shot berkesinambungan (cocok untuk AI video).' +
+          '\nFormat JSON: {"title":"judul","alur":"alur cerita 1-2 kalimat, mis. Hook → masalah → solusi → detail → ajakan","gaya":"gaya keseluruhan yang sama untuk semua scene: model (umur, gender, pakaian), lokasi, warna, cahaya, mood, tempo editing","scenes":[{"peran":"Hook/Masalah/Solusi/Detail produk/Bukti/Ajakan","shot":"jenis shot & framing","kamera":"gerakan kamera","aksi":"apa yang terjadi dan bagaimana produk terlihat","transisi":"cara pindah ke scene berikutnya","on_screen_text":"teks di layar maks 6 kata","voiceover":"narasi singkat yang muat dalam durasi scene"}],"caption":"caption posting","hashtags":["8 hashtag"],"music":"saran jenis musik & tempo"}'
       };
       const r = await AI.run('text', req, ctx.log);
       let p = r.data || {};
@@ -358,14 +384,19 @@
       if (v.ratio === '1:1' && (v.mode === 'veo' || v.mode === 'pollai')) ctx.log('Catatan: AI video hanya bisa membuat 9:16 atau 16:9. Untuk 1:1, klip dibuat 9:16 dengan produk di tengah, lalu dipotong jadi kotak.', 'step');
       const sec = +(total / scenes.length).toFixed(2);
       const fields = [productField(info)];
+      fields.push({ id: 'alur', label: 'Alur cerita', value: p.alur || '', group: true });
+      fields.push({ id: 'gaya', label: 'Gaya keseluruhan (dipakai sama di semua scene)', value: p.gaya || '', rows: 3 });
       scenes.forEach((s, i) => {
-        fields.push({ id: 'v' + i, label: 'Scene ' + (i + 1) + ' (' + sec + ' dtk) · visual', value: s.visual || s.shot_en || '', group: true });
+        const vis = s.peran || s.shot || s.aksi
+          ? ['Peran: ' + (s.peran || ''), 'Shot: ' + (s.shot || ''), 'Kamera: ' + (s.kamera || ''), 'Aksi: ' + (s.aksi || s.visual || ''), 'Transisi: ' + (s.transisi || '')].join('\n')
+          : (s.visual || '');
+        fields.push({ id: 'v' + i, label: 'Scene ' + (i + 1) + ' (' + sec + ' dtk) · visual', value: vis, rows: 5, group: true });
         fields.push({ id: 't' + i, label: 'Scene ' + (i + 1) + ' · teks di layar', value: s.on_screen_text || '' });
         fields.push({ id: 'o' + i, label: 'Scene ' + (i + 1) + ' · voice over', value: s.voiceover || '' });
       });
       fields.push({ id: 'music', label: 'Musik', value: p.music || '', group: true });
       fields.push({ id: 'caption', label: 'Caption', value: (p.caption || '') + '\n\n' + (p.hashtags || []).map((t) => (t.startsWith('#') ? t : '#' + t)).join(' '), rows: 4 });
-      return { info, title: p.title || '', count: scenes.length, sec, fields };
+      return { info, title: p.title || '', count: scenes.length, sec, fields, intro: ref && ref.ringkasan ? 'Video referensi: ' + ref.ringkasan + (ref.alur ? ' · Alur: ' + ref.alur : '') : '' };
     },
     async make(v, plan, vals, ctx) {
       const total = +v.dur, pb = v.photo.map((p) => p.blob), size = RATIOS[v.ratio];
@@ -380,7 +411,7 @@
         ctx.step('Scene ' + (i + 1) + ' dari ' + plan.count + ': gambar produk');
         let key = null;
         try {
-          const res = await editOrGenerate(ctx, PRODUCT_LOCK(pb.length, prod) + RULES_CONSIST + 'Cinematic commercial still, the first frame of this shot. ' + planBlock(vals, [['v' + i, 'Shot']]) + centre + 'Photorealistic, no text.', pb, size);
+          const res = await editOrGenerate(ctx, PRODUCT_LOCK(pb.length, prod) + RULES_CONSIST + 'Cinematic commercial still, the first frame of this shot. ' + planBlock(vals, [['gaya', 'Gaya keseluruhan (sama di semua scene)'], ['v' + i, 'Shot ini']]) + centre + 'Photorealistic, no text.', pb, size);
           key = res.blob;
         } catch (e) { ctx.log('Gambar scene ' + (i + 1) + ' gagal: ' + e.message, 'err'); }
         let clip = null;
@@ -389,7 +420,7 @@
           try {
             const vr = await AI.run('video', {
               only: v.mode === 'veo' ? 'veo' : 'poll', image: v.mode === 'veo' ? key : null,
-              prompt: 'Shot (Indonesian description, follow it): ' + vals['v' + i] + '. Product: ' + prod + '. Keep the product design exactly as in the image: same shape, colours, logo, straps and sole in every frame. ' + centre + ' Smooth cinematic camera motion, commercial look, consistent people, no text, no subtitles.',
+              prompt: 'Overall style, identical in every scene (Indonesian): ' + (vals.gaya || '') + '\nThis shot (Indonesian, follow it exactly, including camera movement): ' + vals['v' + i] + '\nProduct: ' + prod + '. Keep the product design exactly as in the image: same shape, colours, logo, straps and sole in every frame. ' + centre + ' Smooth cinematic camera motion, commercial look, consistent people, no text, no subtitles.',
               duration: v.mode === 'veo' ? clipLen(plan.sec) : plan.sec, aspect: v.ratio === '16:9' ? '16:9' : '9:16'
             }, ctx.log);
             clip = vr.blob;

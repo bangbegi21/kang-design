@@ -96,6 +96,7 @@
       return `<div><b style="font-size:14px">${lab}</b><div class="seg" style="margin-top:6px">${f.options.map(([v, l]) =>
         `<label><input type="${t}" name="f_${f.id}" value="${esc(v)}" ${vals.includes(v) ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div></div>`;
     }
+    if (f.type === 'video') return `<div class="drop"><b>${lab}</b><input type="file" accept="video/*" id="f_${f.id}"><div class="thumbs" id="t_${f.id}"></div></div>`;
     if (f.type === 'textarea') return `<label>${lab}<textarea id="f_${f.id}" placeholder="${esc(f.placeholder || '')}"></textarea></label>`;
     return `<label>${lab}<input id="f_${f.id}" placeholder="${esc(f.placeholder || '')}"></label>`;
   }
@@ -131,13 +132,98 @@
         if (e.target.closest('[data-clear]')) { photoStore[f.id] = []; show(); updateEstimate(); }
       });
     });
+    current.fields.filter((f) => f.type === 'video').forEach((f) => {
+      photoStore[f.id] = [];
+      const box = $('#t_' + f.id);
+      const show = (msg) => {
+        const it = photoStore[f.id][0];
+        box.innerHTML = msg ? '<span class="muted"></span>' : it ? it.frames.slice(0, 4).map((x) => `<img src="${x.dataUrl}" alt="">`).join('') +
+          `<span class="muted" style="font-size:13px"></span><button type="button" class="btn ghost" style="min-height:40px;padding:4px 12px;font-size:14px" data-clear="1">Hapus</button>` : '';
+        const sp = box.querySelector('span.muted');
+        if (sp) sp.textContent = msg || (Math.round(it.dur) + ' detik' + (it.read < it.dur ? ' (dibaca 60 detik pertama)' : '') + (it.video ? ' · siap dibaca utuh oleh Gemini' : ' · dibaca lewat cuplikan gambar'));
+      };
+      $('#f_' + f.id).addEventListener('change', async (e) => {
+        const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+        const goBtn = $('#goBtn'); if (goBtn) goBtn.disabled = true;
+        try { photoStore[f.id] = [await prepVideo(file, show)]; show(); }
+        catch (err) { photoStore[f.id] = []; show(''); toast('Video tidak bisa dibaca: ' + err.message); }
+        if (goBtn) goBtn.disabled = false;
+        updateEstimate();
+      });
+      box.addEventListener('click', (e) => { if (e.target.closest('[data-clear]')) { photoStore[f.id] = []; show(); updateEstimate(); } });
+    });
     go('run');
     updateEstimate();
+  }
+
+  /* ---------- Video referensi: ambil cuplikan gambar + siapkan versi kecil untuk Gemini ----------
+     Video dari iPhone biasanya besar (puluhan MB). Gemini menerima maks ±20 MB per permintaan,
+     jadi video yang besar diputar ulang sekali di HP dalam ukuran kecil (480px, tanpa suara). */
+  const VIDEO_MIME = { 'video/quicktime': 'video/mov', 'video/mp4': 'video/mp4', 'video/webm': 'video/webm', 'video/x-m4v': 'video/mp4', 'video/3gpp': 'video/3gpp', 'video/mpeg': 'video/mpeg' };
+  const b64Of = async (blob) => String(await blobToDataURL(blob)).split(',')[1];
+  async function prepVideo(file, say) {
+    say = say || (() => {});
+    say('Membaca video…');
+    const url = URL.createObjectURL(file);
+    const vid = document.createElement('video'); vid.muted = true; vid.playsInline = true; vid.preload = 'auto'; vid.src = url;
+    await new Promise((res, rej) => { vid.onloadedmetadata = res; vid.onerror = () => rej(new Error('format tidak didukung')); });
+    const dur = vid.duration;
+    if (!isFinite(dur) || !dur) throw new Error('durasi video tidak terbaca');
+    const read = Math.min(dur, 60);
+    const k = Math.min(1, 512 / Math.max(vid.videoWidth || 512, vid.videoHeight || 512));
+    const c = document.createElement('canvas'); c.width = Math.round((vid.videoWidth || 512) * k); c.height = Math.round((vid.videoHeight || 512) * k);
+    const g = c.getContext('2d');
+    const seek = (t) => new Promise((res) => { vid.onseeked = res; vid.currentTime = t; });
+    const n = Math.min(16, Math.max(4, Math.round(read)));
+    const frames = [];
+    for (let i = 0; i < n; i++) {
+      const t = read * (i + 0.5) / n;
+      await seek(t); g.drawImage(vid, 0, 0, c.width, c.height);
+      frames.push({ t, dataUrl: c.toDataURL('image/jpeg', 0.75) });
+    }
+    let video = null;
+    const mime = VIDEO_MIME[file.type] || (/\.mov$/i.test(file.name) ? 'video/mov' : /\.mp4$/i.test(file.name) ? 'video/mp4' : '');
+    if (AI.S.keys.gemini) {
+      if (mime && file.size <= 14 * 1048576 && dur <= 60) video = { mime, b64: await b64Of(file) };
+      else {
+        try {
+          const small = await shrinkVideo(vid, read, say);
+          if (small && small.size <= 14 * 1048576) video = { mime: VIDEO_MIME[small.type.split(';')[0]] || 'video/mp4', b64: await b64Of(small) };
+        } catch (e) { /* tetap bisa lewat cuplikan gambar */ }
+      }
+    }
+    URL.revokeObjectURL(url);
+    return { dur, read, frames, video, name: file.name };
+  }
+  async function shrinkVideo(vid, seconds, say) {
+    if (!window.MediaRecorder) return null;
+    const k = Math.min(1, 480 / Math.max(vid.videoWidth, vid.videoHeight));
+    const c = document.createElement('canvas'); c.width = Math.round(vid.videoWidth * k / 2) * 2; c.height = Math.round(vid.videoHeight * k / 2) * 2;
+    const g = c.getContext('2d');
+    const type = ['video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
+    if (!type || !c.captureStream) return null;
+    const rec = new MediaRecorder(c.captureStream(15), { mimeType: type, videoBitsPerSecond: 600000 });
+    const chunks = []; rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    const done = new Promise((res) => { rec.onstop = res; });
+    vid.currentTime = 0; await new Promise((res) => { vid.onseeked = res; });
+    rec.start(1000);
+    await vid.play();
+    await new Promise((res) => {
+      const tick = () => {
+        g.drawImage(vid, 0, 0, c.width, c.height);
+        say('Mengecilkan video supaya bisa dibaca Gemini… ' + Math.min(100, Math.round(vid.currentTime / seconds * 100)) + '%');
+        if (vid.ended || vid.currentTime >= seconds) return res();
+        requestAnimationFrame(tick);
+      };
+      tick();
+    });
+    vid.pause(); rec.stop(); await done;
+    return new Blob(chunks, { type: type.split(';')[0] });
   }
   function readLoose() {
     const v = {};
     for (const f of current.fields) {
-      if (f.type === 'photos') v[f.id] = photoStore[f.id] || [];
+      if (f.type === 'photos' || f.type === 'video') v[f.id] = photoStore[f.id] || [];
       else if (f.type === 'seg') v[f.id] = ($(`input[name="f_${f.id}"]:checked`) || {}).value || f.value;
       else if (f.type === 'checks') v[f.id] = [...document.querySelectorAll(`input[name="f_${f.id}"]:checked`)].map((x) => x.value);
       else v[f.id] = ($('#f_' + f.id) || {}).value || '';
@@ -154,7 +240,7 @@
       total += c; if (it.plan) plan += c; if (u.gemini) gem += c; if (u.pollen) pollen = true; if (u.status === 'unknown') unknown = true;
       parts.push(it.n + '× ' + (it.unit || ({ text: 'teks', vision: 'baca foto', image: 'gambar', edit: 'gambar' })[it.cap]) + ' (' + (u.name || '-') + (c ? ', ' + rp(c) + (it.n > 1 && it.cap !== 'text' && it.cap !== 'vision' ? ', ±' + rp(u.idr) + '/' + (it.unit || 'gambar') : '') : u.status === 'unknown' ? ', berbayar, tarif belum diketahui' : ', gratis') + ')');
     }
-    for (const x of est.extra || []) { total += x.idr; if (x.gemini) gem += x.idr; parts.push(x.label + ' (' + rp(x.idr) + ')'); }
+    for (const x of est.extra || []) { total += x.idr; if (x.gemini) gem += x.idr; if (x.plan) plan += x.idr; parts.push(x.label + ' (' + rp(x.idr) + ')'); }
     return { total, gem, plan, make: total - plan, pollen: pollen || unknown, parts };
   }
   function updateEstimate() {
@@ -175,7 +261,7 @@
   function readForm() {
     const v = {};
     for (const f of current.fields) {
-      if (f.type === 'photos') v[f.id] = photoStore[f.id] || [];
+      if (f.type === 'photos' || f.type === 'video') v[f.id] = photoStore[f.id] || [];
       else if (f.type === 'seg') v[f.id] = ($(`input[name="f_${f.id}"]:checked`) || {}).value || f.value;
       else if (f.type === 'checks') v[f.id] = [...document.querySelectorAll(`input[name="f_${f.id}"]:checked`)].map((x) => x.value);
       else v[f.id] = $('#f_' + f.id).value.trim();
