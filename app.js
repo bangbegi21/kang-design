@@ -145,25 +145,31 @@
     return v;
   }
   // Perkiraan biaya satu kali jalan, tampil di tombol dan berubah saat pilihan diganti.
-  function updateEstimate() {
-    if (!current || !current.estimate || running) return;
-    const est = current.estimate(readLoose());
-    let total = 0, gem = 0, pollen = false; const parts = [];
+  function costOf(wf, v) {
+    const est = wf.estimate ? wf.estimate(v) : { items: [] };
+    let total = 0, gem = 0, plan = 0, pollen = false; const parts = [];
     for (const it of est.items || []) {
       if (!it.n) continue;
       const u = AI.unitCost(it.cap); const c = u.idr * it.n;
-      total += c; if (u.gemini) gem += c; if (u.pollen) pollen = true;
+      total += c; if (it.plan) plan += c; if (u.gemini) gem += c; if (u.pollen) pollen = true;
       parts.push(it.n + '× ' + ({ text: 'teks', vision: 'baca foto', image: 'gambar', edit: 'gambar' })[it.cap] + ' (' + (u.name || '-') + (c ? ', ' + rp(c) : ', gratis') + ')');
     }
     for (const x of est.extra || []) { total += x.idr; if (x.gemini) gem += x.idr; parts.push(x.label + ' (' + rp(x.idr) + ')'); }
+    return { total, gem, plan, make: total - plan, pollen, parts };
+  }
+  function updateEstimate() {
+    if (!current || !current.estimate || running) return;
+    const { total, gem, plan, make, pollen, parts } = costOf(current, readLoose());
     const btn = $('#goBtn'); if (!btn) return;
-    btn.textContent = 'Jalankan workflow · ' + (total ? '±' + rp(total) : 'gratis') + (pollen ? ' + pollen' : '');
+    const fmt = (x) => (x ? '±' + rp(x) : 'gratis');
+    btn.textContent = current.plan ? 'Buat rencana · ' + fmt(plan) : 'Jalankan workflow · ' + fmt(total) + (pollen ? ' + pollen' : '');
+    if (current.plan) parts.unshift('Rencana ' + fmt(plan) + ', lalu ' + (current.makeLabel || 'hasil') + ' ' + fmt(make) + (pollen ? ' + pollen' : '') + '. Rincian:');
     const b = AI.budget(); let warn = '';
     if (gem && b) {
       const left = b.start - (b.spent || 0);
       warn = left < gem ? `<b class="bad">Saldo Gemini ±${rp(left)} kemungkinan tidak cukup. Top-up dulu atau ganti AI utama ke yang gratis.</b>` : `Sisa saldo Gemini setelah ini ±${rp(left - gem)}.`;
     } else if (gem && !b) warn = 'Atur saldo Gemini di Pengaturan agar app bisa mengingatkan kalau saldo kurang.';
-    $('#estLine').innerHTML = 'Perkiraan: ' + esc(parts.join(' + ')) + (warn ? '<br>' + warn : '');
+    $('#estLine').innerHTML = 'Perkiraan: ' + esc(parts[0] && current.plan ? parts[0] + ' ' + parts.slice(1).join(' + ') : parts.join(' + ')) + (warn ? '<br>' + warn : '');
     btn.classList.toggle('warn', !!(gem && b && b.start - (b.spent || 0) < gem));
   }
   function readForm() {
@@ -190,9 +196,17 @@
     const out = $('#runOut'); out.innerHTML = '';
     const ctx = makeCtx(logEl, out, current);
     try {
-      await current.run(v, ctx);
-      ctx.log('Selesai! Hasil juga tersimpan di tab Hasil.', 'ok step');
-      toast('Selesai');
+      if (current.plan) {
+        // Langkah 1: hanya menyusun rencana (murah). Gambar/video baru dibuat setelah kamu tekan Lanjutkan.
+        const plan = await current.plan(v, ctx);
+        renderPlan(current, v, plan, out, logEl);
+        ctx.log('Rencana siap. Periksa & edit di bawah, lalu tekan Lanjutkan.', 'ok step');
+        setTimeout(() => out.querySelector('.plan').scrollIntoView({ block: 'start', behavior: 'smooth' }), 50);
+      } else {
+        await current.run(v, ctx);
+        ctx.log('Selesai! Hasil juga tersimpan di tab Hasil.', 'ok step');
+        toast('Selesai');
+      }
     } catch (err) {
       console.error(err);
       ctx.log('Berhenti: ' + err.message, 'err step');
@@ -200,6 +214,38 @@
       running = false; btn.disabled = false; updateEstimate();
     }
   });
+
+  /* ---------- Kartu rencana yang bisa diedit (langkah 2 dari 2) ---------- */
+  function renderPlan(wf, v, plan, out, logEl) {
+    const card = document.createElement('div'); card.className = 'plan';
+    card.innerHTML = '<h3>Rencana — periksa & edit dulu</h3>' + (plan.intro ? '<p class="muted"></p>' : '') +
+      '<p class="muted">Ubah teks apa pun yang kurang tepat. Hasil akan dibuat persis mengikuti rencana ini.</p>' +
+      plan.fields.map((f) => `<label class="${f.group ? 'grp' : ''}">${esc(f.label)}<textarea data-k="${esc(f.id)}" rows="${f.rows || 2}"></textarea></label>`).join('') +
+      '<div class="plan-acts"><button type="button" class="btn sun" data-a="make"></button><button type="button" class="btn ghost" data-a="again">Buat ulang rencana</button></div>';
+    if (plan.intro) card.querySelector('p.muted').textContent = plan.intro;
+    plan.fields.forEach((f) => { card.querySelector(`[data-k="${CSS.escape(f.id)}"]`).value = f.value || ''; });
+    out.appendChild(card);
+    const results = document.createElement('div'); results.className = 'out'; out.appendChild(results);
+    const mk = card.querySelector('[data-a=make]');
+    const label = () => { const c = costOf(wf, v); mk.textContent = 'Lanjutkan buat ' + (wf.makeLabel || 'hasil') + ' · ' + (c.make ? '±' + rp(c.make) : 'gratis'); };
+    label();
+    card.querySelector('[data-a=again]').onclick = () => $('#runForm').requestSubmit();
+    mk.onclick = async () => {
+      if (running) return;
+      const vals = {};
+      card.querySelectorAll('textarea[data-k]').forEach((t) => { vals[t.dataset.k] = t.value.trim(); });
+      running = true; mk.disabled = true; mk.innerHTML = '<span class="spin"></span> Sedang membuat…';
+      try { if (!window.APP.audioCtx) window.APP.audioCtx = new (window.AudioContext || window.webkitAudioContext)(); window.APP.audioCtx.resume(); } catch (e) {}
+      results.innerHTML = '';
+      const ctx = makeCtx(logEl, results, wf);
+      try {
+        await wf.make(v, plan, vals, ctx);
+        ctx.log('Selesai! Hasil juga tersimpan di tab Hasil. Mau versi lain? Edit rencana lalu tekan lagi.', 'ok step');
+        toast('Selesai');
+      } catch (err) { console.error(err); ctx.log('Berhenti: ' + err.message, 'err step'); }
+      finally { running = false; mk.disabled = false; label(); updateEstimate(); }
+    };
+  }
 
   function makeCtx(logEl, out, wf) {
     const line = (msg, cls) => {

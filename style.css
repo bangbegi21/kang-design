@@ -115,3 +115,9 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid v
 .est{font-size:13px;color:var(--muted);margin-top:-4px}
 .est .bad{color:var(--red)}
 .btn.warn{background:#ffd9cf;color:#8a2412;border-color:#8a2412}
+.plan{border:2px solid var(--ink);border-radius:18px;padding:14px;background:var(--card);display:grid;gap:10px;scroll-margin-top:80px}
+.plan h3{margin:0}
+.plan label{display:grid;gap:4px;font-weight:600;font-size:14px}
+.plan label.grp{margin-top:8px;padding-top:10px;border-top:2px dashed var(--line)}
+.plan textarea{min-height:0}
+.plan-acts{display:flex;flex-wrap:wrap;gap:8px}
