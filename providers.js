@@ -55,7 +55,8 @@
       else if (code === 429) msg = 'kuota sedang habis, coba lagi nanti';
       else if (code === 404) msg = 'model tidak ditemukan';
       else if (code >= 500) msg = 'server penyedia sedang bermasalah';
-      throw new AIError(msg, { status: code, detail });
+      const ra = parseFloat(res.headers.get('retry-after') || '');
+      throw new AIError(msg, { status: code, detail, retryAfter: isFinite(ra) ? ra : null });
     }
     return res;
   }
@@ -211,12 +212,29 @@
     return { blob: await asImageBlob(r), model: 'FLUX.1-schnell' };
   }
 
+  // Jalur klasik tanpa key: maks ±768px, antre 1 gambar per ±45 detik per jaringan.
+  // App menunggu sendiri di antara gambar dan mencoba ulang bila antrean penuh.
+  let lastFree = 0;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   async function pollFreeImage(o) {
-    // Jalur klasik tanpa key: maks ±768px, antre 1 gambar per ±45 detik per jaringan.
+    const log = o.log || (() => {});
     const scale = Math.min(1, Math.sqrt((768 * 768) / (o.w * o.h)));
-    const q = new URLSearchParams({ width: Math.round(o.w * scale), height: Math.round(o.h * scale), seed: seed(), nologo: 'true' });
-    const r = await http('https://image.pollinations.ai/prompt/' + encodeURIComponent(o.prompt) + '?' + q, {}, 150000);
-    return { blob: await asImageBlob(r), model: 'pollinations klasik' };
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const wait = lastFree + 47000 - Date.now();
+      if (wait > 0) { log('⏳ Jalur gratis tanpa key hanya 1 gambar per ±45 detik. Menunggu ' + Math.ceil(wait / 1000) + ' detik…'); await sleep(wait); }
+      lastFree = Date.now();
+      const q = new URLSearchParams({ width: Math.round(o.w * scale), height: Math.round(o.h * scale), seed: seed(), nologo: 'true' });
+      try {
+        const r = await http('https://image.pollinations.ai/prompt/' + encodeURIComponent(o.prompt) + '?' + q, {}, 150000);
+        lastFree = Date.now();
+        return { blob: await asImageBlob(r), model: 'pollinations klasik' };
+      } catch (e) {
+        if (!(e.status === 402 || e.status === 429) || attempt === 3) throw e;
+        const ra = Math.min(120, Math.max(30, e.retryAfter || 50));
+        lastFree = Date.now() + (ra - 47) * 1000;
+        log('⏳ Antrean gratis penuh, mencoba lagi (' + (attempt + 2) + '/4)…');
+      }
+    }
   }
 
   /* ---------- EDIT GAMBAR (pakai foto produk + referensi) ---------- */
@@ -343,32 +361,41 @@
 
   const LABEL = { text: 'menulis', vision: 'menganalisis foto', image: 'membuat gambar', edit: 'mengedit foto', video: 'membuat video' };
 
+  function hint(cap) {
+    if (cap !== 'image' && cap !== 'edit') return '';
+    const tips = [];
+    if (!S.keys.poll) tips.push('isi API key Pollinations (gratis, daftar di enter.pollinations.ai) supaya gambar tidak antre dan bisa mengedit foto asli');
+    if (S.keys.gemini) tips.push('atau aktifkan billing di Google AI Studio agar Gemini bisa membuat gambar');
+    else tips.push('atau isi key Gemini dengan billing aktif');
+    return '. Solusi: ' + tips.join(', ') + '.';
+  }
+
   // Penyedia yang baru kehabisan kuota dilewati sementara (10 menit) supaya lebih cepat.
   const cooldown = {};
   async function run(cap, opts, log) {
     log = log || (() => {});
     const all = ordered(cap).filter((p) => p.ok());
     const now = Date.now();
-    let chain = all.filter((p) => !(cooldown[cap + p.name] > now));
-    if (!chain.length) chain = all;
+    const chain = all.filter((p) => !(cooldown[cap + p.name] > now));
+    if (all.length && !chain.length) throw new AIError('AI untuk ' + LABEL[cap] + ' baru saja kehabisan kuota, dilewati sementara' + hint(cap));
     if (!chain.length) throw new AIError('belum ada AI untuk ' + LABEL[cap] + ' (isi API key di Pengaturan)', { none: true });
     let lastErr;
     for (let i = 0; i < chain.length; i++) {
       const p = chain[i];
       log('… ' + p.name + ' sedang ' + LABEL[cap]);
       try {
-        const out = await p.fn(opts);
+        const out = await p.fn(Object.assign({ log }, opts));
         if ((cap === 'text' || cap === 'vision') && opts.json) out.data = parseJSON(out.text);
         log('✓ ' + p.name + (out.model ? ' (' + out.model + ')' : '') + ' berhasil', 'ok');
         out.provider = p.name;
         return out;
       } catch (e) {
         lastErr = e;
-        if (e.status === 429 || e.status === 402) cooldown[cap + p.name] = Date.now() + 600000;
+        if ((e.status === 429 || e.status === 402) && p.id !== 'pollfree') cooldown[cap + p.name] = Date.now() + 600000;
         log('✗ ' + p.name + ': ' + e.message + (i < chain.length - 1 ? ' → pindah ke cadangan' : ''), 'err');
       }
     }
-    throw new AIError('semua AI untuk ' + LABEL[cap] + ' gagal. Terakhir: ' + (lastErr && lastErr.message));
+    throw new AIError('semua AI untuk ' + LABEL[cap] + ' gagal. Terakhir: ' + (lastErr && lastErr.message) + hint(cap));
   }
 
   /* ---------- TES KEY ---------- */

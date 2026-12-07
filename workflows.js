@@ -56,7 +56,9 @@
         const r = await AI.run('edit', { prompt, images, w, h }, ctx.log);
         return Object.assign(r, { faithful: true });
       } catch (e) {
-        ctx.log('Edit foto asli belum bisa, membuat gambar baru dari deskripsi produk (kemiripan lebih rendah)', 'err');
+        const [why, tip] = e.message.split('. Solusi: ');
+        ctx.log('Edit foto asli belum bisa (' + why + '). Membuat gambar baru dari deskripsi produk (kemiripan lebih rendah)', 'err');
+        if (tip && !ctx.tipShown) { ctx.tipShown = true; ctx.log('💡 Saran: ' + tip, 'step'); }
       }
     }
     const r = await AI.run('image', { prompt: fallbackPrompt || prompt, w, h }, ctx.log);
@@ -176,20 +178,28 @@
       if (!slides.length) throw new Error('AI tidak mengirim isi slide. Coba jalankan lagi atau ganti AI utama untuk menulis.');
       const size = RATIOS[v.ratio];
       const items = [];
+      let failMsg = '';
       for (let i = 0; i < slides.length; i++) {
         const s = slides[i];
         ctx.step('Membuat gambar slide ' + (i + 1) + ' dari ' + slides.length);
         const prompt = (photo ? 'Use the exact product from the input photo (' + info.description_en + '), keep its design identical. ' : '') +
           s.visual_en + '. Social media photo, ' + (window.APP.brand().style || 'bright, clean, modern') + ' style, leave calm empty space at the top for text, photorealistic, no text, no watermark.';
-        const res = await editOrGenerate(ctx, prompt, photo ? [photo.blob] : null, size, s.visual_en + ', featuring ' + info.description_en + ', photorealistic, empty space at top, no text');
-        let blob = res.blob;
-        if ((v.overlay || []).includes('on')) blob = await window.APP.overlayText(blob, size, s.headline, s.body, i, slides.length);
-        items.push({ blob, title: 'Slide ' + (i + 1) + ': ' + s.headline, meta: res });
+        try {
+          const res = await editOrGenerate(ctx, prompt, photo ? [photo.blob] : null, size, s.visual_en + ', featuring ' + info.description_en + ', photorealistic, empty space at top, no text');
+          let blob = res.blob;
+          if ((v.overlay || []).includes('on')) blob = await window.APP.overlayText(blob, size, s.headline, s.body, i, slides.length);
+          items.push({ blob, title: 'Slide ' + (i + 1) + ': ' + s.headline, meta: res });
+        } catch (e) {
+          failMsg = e.message;
+          ctx.log('Slide ' + (i + 1) + ' dilewati: ' + e.message, 'err');
+        }
       }
-      await ctx.addCarousel(items);
+      if (items.length) await ctx.addCarousel(items);
+      if (items.length < slides.length) ctx.log((slides.length - items.length) + ' slide belum jadi. Teks semua slide tetap ada di bawah, jadi kamu bisa jalankan lagi nanti.', 'err step');
       const tags = (plan.hashtags || []).map((t) => (t.startsWith('#') ? t : '#' + t)).join(' ');
       ctx.text('Caption', (plan.caption || '') + '\n\n' + (plan.cta || '') + '\n\n' + tags);
       ctx.text('Teks per slide', slides.map((s, i) => (i + 1) + '. ' + s.headline + '\n   ' + s.body).join('\n'));
+      if (!items.length) throw new Error(failMsg || 'gambar slide gagal dibuat');
     }
   };
 
@@ -245,9 +255,19 @@
       for (let i = 0; i < scenes.length; i++) {
         ctx.step('Membuat gambar scene ' + (i + 1) + ' dari ' + scenes.length);
         const s = scenes[i];
-        const res = await editOrGenerate(ctx, 'Use the exact product from the input photo (' + info.description_en + '), keep its design identical. ' + s.shot_en + '. Cinematic commercial still, photorealistic, no text.', [photo.blob], size, s.shot_en + ', featuring ' + info.description_en + ', cinematic, photorealistic, no text');
-        frames.push({ blob: res.blob, text: s.on_screen_text, seconds: Math.max(1.5, +s.seconds || (+v.dur / scenes.length)) });
+        try {
+          const res = await editOrGenerate(ctx, 'Use the exact product from the input photo (' + info.description_en + '), keep its design identical. ' + s.shot_en + '. Cinematic commercial still, photorealistic, no text.', [photo.blob], size, s.shot_en + ', featuring ' + info.description_en + ', cinematic, photorealistic, no text');
+          frames.push({ blob: res.blob, text: s.on_screen_text, seconds: Math.max(1.5, +s.seconds || (+v.dur / scenes.length)) });
+        } catch (e) {
+          if (!frames.length && i === scenes.length - 1) throw e;
+          ctx.log('Scene ' + (i + 1) + ' dilewati: ' + e.message, 'err');
+          if (frames.length) frames[frames.length - 1].seconds += Math.max(1.5, +s.seconds || 2);
+          else continue;
+        }
       }
+      if (!frames.length) throw new Error('gambar scene gagal dibuat');
+      // Foto produk asli dipakai sebagai cadangan bila sebagian scene gagal
+      if (frames.length < 2) frames.push({ blob: photo.blob, text: scenes[scenes.length - 1].on_screen_text, seconds: 2 });
       ctx.step('Merender video di HP-mu');
       const vid = await window.APP.renderSlideshow(frames, size, window.APP.brand().name || '', ctx.progress);
       await ctx.addVideo(vid, 'Video slideshow · ' + (plan.title || ''), { provider: 'Render di perangkat' });
