@@ -75,6 +75,37 @@
     throw new AIError('jawaban AI bukan JSON yang valid', { soft: true });
   }
 
+  /* ---------- PERKIRAAN BIAYA GEMINI ----------
+     Google tidak menyediakan cara membaca sisa saldo lewat API key, jadi app
+     menghitung perkiraan dari jumlah token yang dilaporkan di setiap jawaban. */
+  // Harga USD per 1 juta token (tarif berbayar standar, Des 2026). Yang tidak dikenal dihitung dengan tarif Flash termahal.
+  const GEM_PRICES = [
+    [/pro-image/, { i: 2, o: 12, img: 120 }],
+    [/2\.5-flash-image/, { i: 0.3, o: 2.5, img: 30 }],
+    [/image/, { i: 0.5, o: 3, img: 60 }],
+    [/2\.5-flash-lite/, { i: 0.1, o: 0.4 }],
+    [/flash-lite/, { i: 0.25, o: 1.5 }],
+    [/2\.5-flash/, { i: 0.3, o: 2.5 }],
+    [/pro/, { i: 2, o: 12 }],
+    [/./, { i: 1.5, o: 9 }]
+  ];
+  function budget() { try { return JSON.parse(localStorage.getItem('kd_budget') || 'null'); } catch (e) { return null; } }
+  function saveBudget(b) { try { localStorage.setItem('kd_budget', JSON.stringify(b)); } catch (e) {} window.dispatchEvent(new Event('kd-budget')); }
+  function trackGemini(model, um, isImage) {
+    const b = budget(); if (!b) return;
+    um = um || {};
+    const pr = (GEM_PRICES.find(([re]) => re.test(model)) || [0, { i: 1.5, o: 9 }])[1];
+    const out = (um.candidatesTokenCount || 0) + (um.thoughtsTokenCount || 0);
+    let imgTok = 0;
+    (um.candidatesTokensDetails || []).forEach((d) => { if (d.modality === 'IMAGE') imgTok += d.tokenCount || 0; });
+    let usd = ((um.promptTokenCount || 0) * pr.i + Math.max(0, out - imgTok) * pr.o + imgTok * (pr.img || pr.o)) / 1e6;
+    if (isImage && !imgTok) usd += 0.067; // Google tidak melaporkan token gambar: pakai harga 1 gambar 1K
+    const idr = usd * (b.rate || 16700);
+    b.spent = (b.spent || 0) + idr;
+    b.log = [{ t: Date.now(), m: model, idr: Math.round(idr) }].concat(b.log || []).slice(0, 30);
+    saveBudget(b);
+  }
+
   /* ---------- TEKS & ANALISIS GAMBAR ---------- */
   async function geminiText(o) {
     const key = S.keys.gemini;
@@ -90,6 +121,7 @@
           method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body)
         });
         const j = await r.json();
+        trackGemini(model, j.usageMetadata, false);
         const txt = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
         if (!txt) throw new AIError('jawaban kosong (mungkin terfilter)');
         return { text: txt, model };
@@ -289,6 +321,7 @@
         }, 180000);
         const j = await r.json();
         const img = (j.candidates?.[0]?.content?.parts || []).map((p) => p.inlineData || p.inline_data).find((x) => x && x.data);
+        trackGemini(model, j.usageMetadata, !!img);
         if (!img) throw new AIError('Gemini tidak mengirim gambar (mungkin terfilter)');
         return { blob: b64ToBlob(img.data, img.mimeType || img.mime_type || 'image/png'), model };
       } catch (e) {
@@ -417,5 +450,5 @@
     hf: async () => { await http('https://huggingface.co/api/whoami-v2', { headers: { authorization: 'Bearer ' + S.keys.hf } }, 20000); }
   };
 
-  window.AI = { S, save, run, parseJSON, TESTS, CHAINS, DEFAULT_GEM, DEFAULT_GROQ, DEFAULT_GEMIMG, DEFAULT_OAI, DEFAULT_CLAUDE, AIError };
+  window.AI = { budget, saveBudget, S, save, run, parseJSON, TESTS, CHAINS, DEFAULT_GEM, DEFAULT_GROQ, DEFAULT_GEMIMG, DEFAULT_OAI, DEFAULT_CLAUDE, AIError };
 })();

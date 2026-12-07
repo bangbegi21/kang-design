@@ -362,6 +362,41 @@
     $('#resetModels').onclick = () => { S.gem = AI.DEFAULT_GEM; S.groq = AI.DEFAULT_GROQ; S.gemImg = AI.DEFAULT_GEMIMG; S.oai = AI.DEFAULT_OAI; S.claude = AI.DEFAULT_CLAUDE; AI.save(); bindOptions(); toast('Model dikembalikan'); };
   }
 
+  /* ---------- Perkiraan saldo Gemini ---------- */
+  const rp = (n) => 'Rp' + Math.round(n).toLocaleString('id-ID');
+  const num = (v) => parseInt(String(v).replace(/[^0-9]/g, ''), 10);
+  function renderSaldo() {
+    const b = AI.budget();
+    const chip = $('#saldoChip');
+    $('#saldoRate').value = (b && b.rate) || 16700;
+    if (!b) { chip.hidden = !S.keys.gemini; chip.textContent = 'Atur saldo Gemini'; chip.classList.remove('low'); $('#saldoNow').textContent = 'Belum diatur'; $('#saldoLog').textContent = ''; return; }
+    const left = b.start - (b.spent || 0);
+    chip.hidden = false; chip.textContent = 'Gemini ±' + rp(left);
+    chip.classList.toggle('low', left < b.start * 0.1);
+    $('#saldoNow').textContent = 'Sisa ±' + rp(left) + ' dari ' + rp(b.start);
+    const log = (b.log || []).slice(0, 8);
+    $('#saldoLog').innerHTML = log.length ? '<b>Pemakaian terakhir</b><br>' + log.map((x) =>
+      esc(new Date(x.t).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) + ' · ' + esc(x.m) + ' · ' + rp(x.idr)).join('<br>') : 'Belum ada pemakaian sejak saldo diatur.';
+  }
+  function bindSaldo() {
+    $('#saldoSave').onclick = () => {
+      const v = num($('#saldoSet').value); if (!(v >= 0)) { toast('Isi angka saldo dulu'); return; }
+      const b = AI.budget() || {};
+      AI.saveBudget({ start: v, spent: 0, rate: num($('#saldoRate').value) || b.rate || 16700, log: b.log || [] });
+      $('#saldoSet').value = ''; toast('Saldo disimpan');
+    };
+    $('#saldoAdd').onclick = () => {
+      const v = num($('#saldoTop').value); const b = AI.budget();
+      if (!b) { toast('Isi sisa saldo saat ini dulu'); return; }
+      if (!(v > 0)) { toast('Isi jumlah top-up'); return; }
+      b.start += v; AI.saveBudget(b); $('#saldoTop').value = ''; toast('Top-up ditambahkan');
+    };
+    $('#saldoRate').onchange = () => { const b = AI.budget(); const v = num($('#saldoRate').value); if (b && v > 1000) { b.rate = v; AI.saveBudget(b); } };
+    window.addEventListener('kd-budget', renderSaldo);
+    window.addEventListener('storage', renderSaldo);
+    renderSaldo();
+  }
+
   /* ---------- Tempel teks di gambar (karosel) ---------- */
   function wrapLines(g, text, maxW) {
     const words = String(text || '').split(/\s+/); const lines = []; let cur = '';
@@ -489,7 +524,7 @@
 
   /* ---------- Mulai ---------- */
   window.APP = { brand, overlayText, renderSlideshow, toast };
-  renderHome(); renderKeys(); renderPrefs(); bindBrand(); bindOptions();
+  renderHome(); renderKeys(); renderPrefs(); bindBrand(); bindOptions(); bindSaldo();
   go(location.hash.slice(1) || 'home');
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => reg.update()).catch(() => {});

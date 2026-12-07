@@ -15,12 +15,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <header class="top">
   <div class="brand"><img src="icons/favicon.png" alt=""><span>Kang Design</span></div>
-  <button class="chip" id="statusChip" data-go="settings">Cek AI</button>
+  <div class="top-r"><button class="chip" id="saldoChip" data-go="settings" hidden></button><button class="chip" id="statusChip" data-go="settings">Cek AI</button></div>
 </header>
 
 <main>
@@ -73,6 +73,17 @@
       </select></label>
     </div>
 
+    <h3>Saldo Gemini (perkiraan)</h3>
+    <div class="key" id="saldoBox">
+      <div class="key-h"><b id="saldoNow">Belum diatur</b><span class="dot">perkiraan</span></div>
+      <small>Google tidak mengizinkan app membaca saldo asli lewat API key. Jadi app menghitung sendiri dari setiap pemakaian Gemini (teks & gambar) memakai tarif resmi. Angka pastinya selalu ada di <a href="https://aistudio.google.com/billing" target="_blank" rel="noopener">halaman Billing AI Studio ↗</a>.</small>
+      <label style="display:grid;gap:4px;font-weight:600;font-size:14px">Sisa saldo saat ini (Rp)<div class="row2"><input id="saldoSet" inputmode="numeric" placeholder="contoh: 500000"><button class="btn ghost" type="button" id="saldoSave">Simpan</button></div></label>
+      <small>Isi angka dari halaman Billing kapan saja untuk menyamakan perkiraan.</small>
+      <label style="display:grid;gap:4px;font-weight:600;font-size:14px">Tambah top-up (Rp)<div class="row2"><input id="saldoTop" inputmode="numeric" placeholder="contoh: 100000"><button class="btn ghost" type="button" id="saldoAdd">Tambah</button></div></label>
+      <label style="display:grid;gap:4px;font-weight:600;font-size:14px">Kurs 1 USD (Rp)<input id="saldoRate" inputmode="numeric"></label>
+      <div id="saldoLog" style="font-size:13px;color:var(--muted)"></div>
+    </div>
+
     <h3>AI utama untuk tiap tugas</h3>
     <p class="muted">Pilih AI favoritmu. Kalau AI pilihanmu gagal atau kuotanya habis, app tetap otomatis pindah ke cadangan.</p>
     <div class="form" id="prefForm"></div>
@@ -94,7 +105,7 @@
 
     <h3>Pasang di iPhone</h3>
     <p class="muted">Buka app ini di Safari, ketuk tombol Bagikan, lalu pilih <b>Tambahkan ke Layar Utama</b>.</p>
-    <p class="muted" id="verLine">Versi app: 5 (foto produk bisa beberapa sisi)</p>
+    <p class="muted" id="verLine">Versi app: 6 (perkiraan saldo Gemini)</p>
     <button class="btn ghost" id="forceUpdate" type="button">Cek & muat versi terbaru</button>
   </section>
 </main>
@@ -118,8 +129,8 @@
 </div>
 <div class="toast" id="toast" hidden></div>
 
-<script src="providers.js?v=5"></script>
-<script src="workflows.js?v=5"></script>
-<script src="app.js?v=5"></script>
+<script src="providers.js?v=6"></script>
+<script src="workflows.js?v=6"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>
