@@ -491,5 +491,19 @@
   window.APP = { brand, overlayText, renderSlideshow, toast };
   renderHome(); renderKeys(); renderPrefs(); bindBrand(); bindOptions();
   go(location.hash.slice(1) || 'home');
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => reg.update()).catch(() => {});
+    // Saat versi baru aktif, muat ulang sekali agar tampilan baru langsung dipakai.
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && !running) { reloaded = true; location.reload(); } });
+  }
+  $('#forceUpdate').onclick = async () => {
+    toast('Memuat versi terbaru…');
+    try {
+      const regs = navigator.serviceWorker ? await navigator.serviceWorker.getRegistrations() : [];
+      await Promise.all(regs.map((r) => r.unregister()));
+      if (window.caches) { const ks = await caches.keys(); await Promise.all(ks.map((k) => caches.delete(k))); }
+    } catch (e) {}
+    location.replace(location.pathname + '?u=' + Date.now() + '#settings');
+  };
 }
