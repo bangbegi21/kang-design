@@ -379,6 +379,16 @@
       esc(new Date(x.t).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) + ' · ' + esc(x.m) + ' · ' + rp(x.idr)).join('<br>') : 'Belum ada pemakaian sejak saldo diatur.';
   }
   function bindSaldo() {
+    // Ketuk saldo di header: buka Pengaturan, gulir ke kotak saldo, dan langsung siap diisi.
+    $('#saldoChip').addEventListener('click', () => {
+      go('settings');
+      setTimeout(() => {
+        const box = $('#saldoBox');
+        box.scrollIntoView({ block: 'start' });
+        box.classList.add('flash'); setTimeout(() => box.classList.remove('flash'), 1600);
+        if (!AI.budget()) $('#saldoSet').focus();
+      }, 60);
+    });
     $('#saldoSave').onclick = () => {
       const v = num($('#saldoSet').value); if (!(v >= 0)) { toast('Isi angka saldo dulu'); return; }
       const b = AI.budget() || {};

@@ -110,3 +110,5 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid v
 .top-r{display:flex;gap:6px;align-items:center}
 .chip.low{background:#ffd9cf;border-color:#8a2412;color:#8a2412}
 @media(max-width:420px){#saldoChip:not([hidden])+#statusChip{display:none}.brand span{font-size:16px}}
+#saldoBox{scroll-margin-top:90px;transition:box-shadow .3s}
+#saldoBox.flash{box-shadow:0 0 0 4px var(--sun)}
