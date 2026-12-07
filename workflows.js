@@ -31,14 +31,19 @@
   }
 
   /* --- Analisis foto produk (dipakai semua workflow) --- */
-  async function analyzeProduct(ctx, photo, notes) {
-    ctx.step('Menganalisis foto produk');
+  // Teks pembuka prompt saat ada beberapa foto produk (sisi berbeda dari produk yang sama).
+  function angleNote(n) {
+    return n > 1 ? 'The first ' + n + ' images all show the SAME single product from different sides/angles; use all of them together to understand its exact 3D shape, straps, sole and details. ' : '';
+  }
+  async function analyzeProduct(ctx, photos, notes) {
+    photos = [].concat(photos);
+    ctx.step('Menganalisis ' + (photos.length > 1 ? photos.length + ' foto produk (berbagai sisi)' : 'foto produk'));
     try {
       const r = await AI.run('vision', {
-        json: true, temperature: 0.2, images: [photo.dataUrl],
-        prompt: 'You are a footwear product photographer. Look at this product photo and answer in JSON with keys: ' +
+        json: true, temperature: 0.2, images: photos.map((p) => p.dataUrl),
+        prompt: 'You are a footwear product photographer. ' + (photos.length > 1 ? 'These ' + photos.length + ' photos show the SAME product from different sides; combine them. ' : 'Look at this product photo. ') + 'Answer in JSON with keys: ' +
           '"name_id" (short Indonesian product name), "type" (e.g. flip-flop, slide sandal, sneaker), "colors", "material", ' +
-          '"details" (straps, logo, sole pattern, texture), "description_en" (one precise English sentence describing the product so an image model can redraw it faithfully). ' +
+          '"details" (straps, logo, sole pattern, texture, shape seen from each side), "description_en" (one or two precise English sentences describing the product so an image model can redraw it faithfully). ' +
           (notes ? 'Extra info from the seller: ' + notes : '')
       }, ctx.log);
       return r.data;
@@ -72,7 +77,7 @@
     desc: 'Foto produk rapi untuk Shopee, Tokopedia, TikTok Shop. Background diganti, produk tetap sama.',
     art: 'studio',
     fields: [
-      { id: 'photo', type: 'photos', label: 'Foto produk (boleh foto HP biasa)', max: 1, required: true },
+      { id: 'photo', type: 'photos', label: 'Foto produk (boleh beberapa sisi, maks 4)', max: 4, required: true },
       { id: 'bg', type: 'seg', label: 'Background', options: [['putih', 'Putih polos'], ['abu', 'Studio abu'], ['kayu', 'Lantai kayu'], ['pantai', 'Pantai'], ['batu', 'Batu & air'], ['kaki', 'Dipakai model'], ['warna', 'Warna brand'], ['custom', 'Tulis sendiri']], value: 'putih' },
       { id: 'custom', type: 'text', label: 'Background tulis sendiri (jika pilih "Tulis sendiri")', placeholder: 'contoh: di atas handuk pantai bergaris biru' },
       { id: 'ratio', type: 'seg', label: 'Ukuran', options: [['1:1', '1:1 marketplace'], ['3:4', '3:4'], ['9:16', '9:16 story']], value: '1:1' },
@@ -80,12 +85,12 @@
       { id: 'notes', type: 'textarea', label: 'Catatan (opsional)', placeholder: 'contoh: sandal karet hitam, logo putih di tali, sol bergerigi' }
     ],
     async run(v, ctx) {
-      const photo = v.photo[0];
-      const info = await analyzeProduct(ctx, photo, v.notes);
+      const photos = v.photo, pb = photos.map((p) => p.blob);
+      const info = await analyzeProduct(ctx, photos, v.notes);
       const bg = v.bg === 'custom' ? (v.custom || BACKGROUNDS.putih) : BACKGROUNDS[v.bg];
       const size = RATIOS[v.ratio];
-      const prompt = 'Professional e-commerce product photo of this exact product: ' + info.description_en + '. ' +
-        'Keep the product IDENTICAL to the input photo: same shape, colours, straps, logo, texture and sole. Do not redesign it. ' +
+      const prompt = angleNote(photos.length) + 'Professional e-commerce product photo of this exact product: ' + info.description_en + '. ' +
+        'Keep the product IDENTICAL to the input photo(s): same shape, colours, straps, logo, texture and sole. Do not redesign it. ' +
         'Remove the original background and place the product on: ' + bg + '. ' +
         'Soft diffused studio lighting, realistic shadow, tack-sharp focus, true-to-life colours, product centred with comfortable margin, ' +
         v.ratio + ' framing. No text, no watermark, no extra products.';
@@ -93,7 +98,7 @@
       for (let i = 0; i < n; i++) {
         ctx.step('Membuat foto ' + (i + 1) + ' dari ' + n);
         const angle = ['', ' Slight three-quarter angle.', ' Top-down flat lay angle.'][i] || '';
-        const r = await editOrGenerate(ctx, prompt + angle, [photo.blob], size);
+        const r = await editOrGenerate(ctx, prompt + angle, pb, size);
         await ctx.addImage(r.blob, W1.title + ' · ' + (info.name_id || ''), r);
       }
     }
@@ -106,7 +111,7 @@
     desc: 'Unggah foto produkmu dan foto referensi yang kamu suka. AI meniru gayanya ke produkmu.',
     art: 'ref',
     fields: [
-      { id: 'photo', type: 'photos', label: 'Foto produkmu', max: 1, required: true },
+      { id: 'photo', type: 'photos', label: 'Foto produkmu (boleh beberapa sisi, maks 4)', max: 4, required: true },
       { id: 'refs', type: 'photos', label: 'Foto referensi gaya (1–4)', max: 4, required: true },
       { id: 'copy', type: 'checks', label: 'Yang ditiru dari referensi', options: [['background', 'Background & lokasi'], ['lighting', 'Pencahayaan'], ['composition', 'Angle & komposisi'], ['color', 'Warna & mood'], ['props', 'Properti/aksesoris'], ['model', 'Model / pose']], value: ['background', 'lighting', 'composition', 'color', 'props'] },
       { id: 'ratio', type: 'seg', label: 'Ukuran', options: [['1:1', '1:1'], ['4:5', '4:5 feed'], ['9:16', '9:16 story']], value: '4:5' },
@@ -114,8 +119,8 @@
       { id: 'notes', type: 'textarea', label: 'Catatan tambahan (opsional)', placeholder: 'contoh: buat lebih cerah, jangan ada orang' }
     ],
     async run(v, ctx) {
-      const photo = v.photo[0];
-      const info = await analyzeProduct(ctx, photo, '');
+      const photos = v.photo, np = photos.length;
+      const info = await analyzeProduct(ctx, photos, '');
       ctx.step('Membaca gaya foto referensi');
       let style;
       try {
@@ -132,8 +137,9 @@
         style = {};
       }
       const pick = (v.copy || []).map((k) => style[k] ? k + ': ' + style[k] : '').filter(Boolean).join('; ');
-      const prompt = 'Image 1 is the PRODUCT. The other images are STYLE REFERENCES only. ' +
-        'Create a new photo of the exact product from image 1 (' + info.description_en + '), keeping its shape, colours, straps, logo and texture identical. ' +
+      const prodRef = np > 1 ? 'Images 1-' + np + ' show the PRODUCT from different sides' : 'Image 1 is the PRODUCT';
+      const prompt = prodRef + '. The remaining images are STYLE REFERENCES only. ' +
+        'Create a new photo of the exact product (' + info.description_en + '), keeping its shape, colours, straps, logo and texture identical. ' +
         'Match the references in: ' + ((v.copy || []).join(', ') || 'overall style') + '. ' + (pick ? 'Style details: ' + pick + '. ' : '') +
         'Do NOT copy the products shown in the references. Photorealistic, high detail, ' + v.ratio + ' framing, no text, no watermark. ' + (v.notes || '');
       const fallback = 'Photo of ' + info.description_en + '. ' + (pick || '') + '. Photorealistic, high detail, no text.';
@@ -141,7 +147,7 @@
       const n = +v.n;
       for (let i = 0; i < n; i++) {
         ctx.step('Membuat foto ' + (i + 1) + ' dari ' + n);
-        const r = await editOrGenerate(ctx, prompt, [photo.blob].concat(v.refs.map((x) => x.blob)), size, fallback);
+        const r = await editOrGenerate(ctx, prompt, photos.map((p) => p.blob).concat(v.refs.map((x) => x.blob)), size, fallback);
         await ctx.addImage(r.blob, W2.title, r);
       }
     }
@@ -154,7 +160,7 @@
     desc: 'Ide konten, teks tiap slide, caption, hashtag, dan gambar slide yang siap posting.',
     art: 'carousel',
     fields: [
-      { id: 'photo', type: 'photos', label: 'Foto produk (disarankan)', max: 1 },
+      { id: 'photo', type: 'photos', label: 'Foto produk (disarankan, boleh beberapa sisi, maks 4)', max: 4 },
       { id: 'goal', type: 'seg', label: 'Tujuan konten', options: [['promo', 'Promo / diskon'], ['launch', 'Produk baru'], ['edu', 'Edukasi / tips'], ['why', 'Kenapa pilih kami'], ['ootd', 'Lookbook / OOTD']], value: 'promo' },
       { id: 'ratio', type: 'seg', label: 'Platform', options: [['4:5', 'Instagram 4:5'], ['3:4', 'TikTok foto 3:4'], ['1:1', 'Kotak 1:1']], value: '4:5' },
       { id: 'count', type: 'seg', label: 'Jumlah slide', options: [['3', '3'], ['5', '5'], ['7', '7']], value: '5' },
@@ -162,8 +168,8 @@
       { id: 'overlay', type: 'checks', label: 'Teks di gambar', options: [['on', 'Tempel judul & teks di setiap slide']], value: ['on'] }
     ],
     async run(v, ctx) {
-      const photo = v.photo[0];
-      const info = photo ? await analyzeProduct(ctx, photo, v.info) : { description_en: 'stylish sandals', name_id: 'sandal' };
+      const photos = v.photo, photo = photos[0], pb = photos.map((p) => p.blob);
+      const info = photo ? await analyzeProduct(ctx, photos, v.info) : { description_en: 'stylish sandals', name_id: 'sandal' };
       const goals = { promo: 'promo/diskon yang bikin orang segera beli', launch: 'pengenalan produk baru', edu: 'edukasi/tips seputar sandal (cara memilih, merawat, padu padan)', why: 'alasan memilih brand ini dibanding yang lain', ootd: 'inspirasi gaya/OOTD memakai sandal ini' };
       ctx.step('Menyusun ide & teks karosel');
       const r = await AI.run('text', {
@@ -182,10 +188,10 @@
       for (let i = 0; i < slides.length; i++) {
         const s = slides[i];
         ctx.step('Membuat gambar slide ' + (i + 1) + ' dari ' + slides.length);
-        const prompt = (photo ? 'Use the exact product from the input photo (' + info.description_en + '), keep its design identical. ' : '') +
+        const prompt = (photo ? angleNote(photos.length) + 'Use the exact product from the input photo(s) (' + info.description_en + '), keep its design identical. ' : '') +
           s.visual_en + '. Social media photo, ' + (window.APP.brand().style || 'bright, clean, modern') + ' style, leave calm empty space at the top for text, photorealistic, no text, no watermark.';
         try {
-          const res = await editOrGenerate(ctx, prompt, photo ? [photo.blob] : null, size, s.visual_en + ', featuring ' + info.description_en + ', photorealistic, empty space at top, no text');
+          const res = await editOrGenerate(ctx, prompt, photo ? pb : null, size, s.visual_en + ', featuring ' + info.description_en + ', photorealistic, empty space at top, no text');
           let blob = res.blob;
           if ((v.overlay || []).includes('on')) blob = await window.APP.overlayText(blob, size, s.headline, s.body, i, slides.length);
           items.push({ blob, title: 'Slide ' + (i + 1) + ': ' + s.headline, meta: res });
@@ -210,7 +216,7 @@
     desc: 'Skrip, storyboard, voice over, lalu video untuk Reels/TikTok. Ada mode video gratis yang selalu jalan.',
     art: 'video',
     fields: [
-      { id: 'photo', type: 'photos', label: 'Foto produk', max: 1, required: true },
+      { id: 'photo', type: 'photos', label: 'Foto produk (boleh beberapa sisi, maks 4)', max: 4, required: true },
       { id: 'goal', type: 'seg', label: 'Tujuan', options: [['promo', 'Promo'], ['launch', 'Produk baru'], ['story', 'Storytelling brand'], ['feature', 'Pamer keunggulan']], value: 'promo' },
       { id: 'dur', type: 'seg', label: 'Durasi', options: [['8', '8 detik'], ['15', '15 detik'], ['30', '30 detik']], value: '15' },
       { id: 'ratio', type: 'seg', label: 'Format', options: [['9:16', '9:16 Reels/TikTok'], ['1:1', '1:1'], ['16:9', '16:9 YouTube']], value: '9:16' },
@@ -218,8 +224,8 @@
       { id: 'mode', type: 'seg', label: 'Hasil', options: [['slideshow', 'Video gratis (slideshow AI)'], ['ai', 'Video AI (eksperimen)'], ['script', 'Skrip saja']], value: 'slideshow' }
     ],
     async run(v, ctx) {
-      const photo = v.photo[0];
-      const info = await analyzeProduct(ctx, photo, v.info);
+      const photos = v.photo, photo = photos[0], pb = photos.map((p) => p.blob);
+      const info = await analyzeProduct(ctx, photos, v.info);
       const scenesN = v.dur === '8' ? 3 : v.dur === '15' ? 4 : 6;
       ctx.step('Menulis skrip & storyboard');
       const r = await AI.run('text', {
@@ -256,7 +262,7 @@
         ctx.step('Membuat gambar scene ' + (i + 1) + ' dari ' + scenes.length);
         const s = scenes[i];
         try {
-          const res = await editOrGenerate(ctx, 'Use the exact product from the input photo (' + info.description_en + '), keep its design identical. ' + s.shot_en + '. Cinematic commercial still, photorealistic, no text.', [photo.blob], size, s.shot_en + ', featuring ' + info.description_en + ', cinematic, photorealistic, no text');
+          const res = await editOrGenerate(ctx, angleNote(photos.length) + 'Use the exact product from the input photo(s) (' + info.description_en + '), keep its design identical. ' + s.shot_en + '. Cinematic commercial still, photorealistic, no text.', pb, size, s.shot_en + ', featuring ' + info.description_en + ', cinematic, photorealistic, no text');
           frames.push({ blob: res.blob, text: s.on_screen_text, seconds: Math.max(1.5, +s.seconds || (+v.dur / scenes.length)) });
         } catch (e) {
           if (!frames.length && i === scenes.length - 1) throw e;

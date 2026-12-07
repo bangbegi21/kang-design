@@ -72,15 +72,15 @@
   }
 
   /* ---------- Foto: perkecil sebelum dikirim ---------- */
-  async function prepPhoto(file) {
+  async function prepPhoto(file, maxSide) {
     const bmp = await createImageBitmap(file);
-    const k = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
+    const k = Math.min(1, (maxSide || 1024) / Math.max(bmp.width, bmp.height));
     const c = document.createElement('canvas');
     c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
     const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
     g.drawImage(bmp, 0, 0, c.width, c.height);
-    const dataUrl = c.toDataURL('image/jpeg', 0.9);
-    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9));
+    const dataUrl = c.toDataURL('image/jpeg', 0.86);
+    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.86));
     return { blob, dataUrl };
   }
 
@@ -109,12 +109,25 @@
     $('#runLog').hidden = true; $('#runLog').innerHTML = ''; $('#runOut').innerHTML = '';
     current.fields.filter((f) => f.type === 'photos').forEach((f) => {
       photoStore[f.id] = [];
+      const show = () => {
+        const list = photoStore[f.id];
+        $('#t_' + f.id).innerHTML = list.map((p) => `<img src="${p.dataUrl}" alt="">`).join('') +
+          (list.length ? `<button type="button" class="btn ghost" style="min-height:40px;padding:4px 12px;font-size:14px" data-clear="${f.id}">Hapus ${list.length > 1 ? 'semua (' + list.length + ')' : ''}</button>` : '');
+      };
       $('#f_' + f.id).addEventListener('change', async (e) => {
-        const files = [...e.target.files].slice(0, f.max);
+        // Foto bisa dipilih sekaligus atau ditambah satu per satu, sampai batas maksimal.
+        const room = f.max - (f.max > 1 ? photoStore[f.id].length : 0);
+        const files = [...e.target.files].slice(0, Math.max(0, room));
+        if (e.target.files.length > room) toast('Maksimal ' + f.max + ' foto');
         try {
-          photoStore[f.id] = await Promise.all(files.map(prepPhoto));
-        } catch (err) { toast('Foto tidak bisa dibaca, coba foto lain'); photoStore[f.id] = []; }
-        $('#t_' + f.id).innerHTML = photoStore[f.id].map((p) => `<img src="${p.dataUrl}" alt="">`).join('');
+          const fresh = await Promise.all(files.map((x) => prepPhoto(x, f.max > 1 ? 896 : 1024)));
+          photoStore[f.id] = f.max > 1 ? photoStore[f.id].concat(fresh) : fresh;
+        } catch (err) { toast('Foto tidak bisa dibaca, coba foto lain'); }
+        e.target.value = '';
+        show();
+      });
+      $('#t_' + f.id).addEventListener('click', (e) => {
+        if (e.target.closest('[data-clear]')) { photoStore[f.id] = []; show(); }
       });
     });
     go('run');
