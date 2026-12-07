@@ -173,6 +173,7 @@
       }, ctx.log);
       const plan = r.data;
       const slides = (plan.slides || []).slice(0, +v.count);
+      if (!slides.length) throw new Error('AI tidak mengirim isi slide. Coba jalankan lagi atau ganti AI utama untuk menulis.');
       const size = RATIOS[v.ratio];
       const items = [];
       for (let i = 0; i < slides.length; i++) {
@@ -221,6 +222,7 @@
       }, ctx.log);
       const plan = r.data;
       const scenes = (plan.scenes || []).slice(0, scenesN);
+      if (!scenes.length) throw new Error('AI tidak mengirim storyboard. Coba jalankan lagi atau ganti AI utama untuk menulis.');
       ctx.board(plan, scenes);
       const vo = scenes.map((s, i) => 'Scene ' + (i + 1) + ' (' + s.seconds + ' dtk)\nTeks layar: ' + s.on_screen_text + '\nVoice over: ' + s.voiceover).join('\n\n');
       ctx.text('Skrip voice over', 'Hook: ' + (plan.hook || '') + '\n\n' + vo + '\n\nMusik: ' + (plan.music || ''));

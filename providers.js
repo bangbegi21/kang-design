@@ -6,6 +6,9 @@
 
   const DEFAULT_GEM = 'gemini-3.8-flash, gemini-3.6-flash, gemini-3.5-flash-lite, gemini-3.1-flash-lite, gemini-2.5-flash';
   const DEFAULT_GROQ = 'openai/gpt-oss-120b, llama-3.3-70b-versatile, qwen/qwen3-32b';
+  const DEFAULT_GEMIMG = 'gemini-3.1-flash-image-preview, gemini-3.1-flash-image, gemini-2.5-flash-image';
+  const DEFAULT_OAI = 'gpt-6.2-sol, gpt-6-luna, gpt-6.2-astra';
+  const DEFAULT_CLAUDE = 'claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5';
   const GROQ_VISION = ['meta-llama/llama-4-scout-17b-16e-instruct', 'meta-llama/llama-4-maverick-17b-128e-instruct'];
   const POLL = 'https://gen.pollinations.ai';
 
@@ -16,6 +19,10 @@
     s.gem = s.gem || DEFAULT_GEM;
     s.groq = s.groq || DEFAULT_GROQ;
     s.allowPaid = !!s.allowPaid;
+    s.gemImg = s.gemImg || DEFAULT_GEMIMG;
+    s.oai = s.oai || DEFAULT_OAI;
+    s.claude = s.claude || DEFAULT_CLAUDE;
+    s.pref = Object.assign({ text: 'auto', vision: 'auto', image: 'auto', edit: 'auto' }, s.pref || {});
     return s;
   }
   const S = load();
@@ -103,10 +110,11 @@
     return msgs;
   }
 
-  async function oaChat(url, key, models, o) {
+  async function oaChat(url, key, models, o, noTemp) {
     let last;
     for (const model of models) {
-      const body = { model, messages: oaMessages(o), temperature: o.temperature ?? 0.8 };
+      const body = { model, messages: oaMessages(o) };
+      if (!noTemp) body.temperature = o.temperature ?? 0.8;
       if (o.json) body.response_format = { type: 'json_object' };
       const headers = { 'content-type': 'application/json' };
       if (key) headers.authorization = 'Bearer ' + key;
@@ -128,6 +136,37 @@
 
   const groqText = (o) => oaChat('https://api.groq.com/openai/v1/chat/completions', S.keys.groq, o.images && o.images.length ? GROQ_VISION : list(S.groq), o);
   const pollText = (o) => oaChat(POLL + '/v1/chat/completions', S.keys.poll, ['openai', 'openai-fast', 'gemini-fast', 'mistral'], o);
+  const openaiText = (o) => oaChat('https://api.openai.com/v1/chat/completions', S.keys.openai, list(S.oai), o, true);
+
+  // Claude (Anthropic) langsung dari browser. Key milikmu sendiri, berbayar per pemakaian.
+  async function claudeText(o) {
+    let last;
+    for (const model of list(S.claude)) {
+      const content = (o.images || []).map((d) => { const p = dataUrlParts(d); return { type: 'image', source: { type: 'base64', media_type: p.mime, data: p.b64 } }; });
+      content.push({ type: 'text', text: o.prompt + (o.json ? '\n\nBalas hanya dengan satu objek JSON yang valid, tanpa teks lain.' : '') });
+      const body = { model, max_tokens: 16000, messages: [{ role: 'user', content }], output_config: { effort: 'low' } };
+      if (o.system) body.system = o.system;
+      const headers = {
+        'content-type': 'application/json', 'x-api-key': S.keys.claude, 'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      };
+      // Cadangan otomatis di sisi server bila model menolak (didukung Opus 5.5 / Sonnet 5.5).
+      if (/^claude-(opus-5-5|sonnet-5-5)/.test(model)) { body.fallbacks = 'default'; headers['anthropic-beta'] = 'server-side-fallback-2026-07-01'; }
+      try {
+        const r = await http('https://api.anthropic.com/v1/messages', { method: 'POST', headers, body: JSON.stringify(body) }, 180000);
+        const j = await r.json();
+        if (j.stop_reason === 'refusal') throw new AIError('Claude menolak permintaan ini');
+        const txt = (j.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
+        if (!txt) throw new AIError('jawaban kosong');
+        return { text: txt, model };
+      } catch (e) {
+        last = e;
+        if (e.status === 401 || e.status === 403) throw e;
+      }
+    }
+    throw last;
+  }
+
   const pollFreeText = (o) => oaChat('https://text.pollinations.ai/openai', null, ['openai'], o);
 
   /* ---------- BUAT GAMBAR ---------- */
@@ -149,9 +188,11 @@
   }
   const seed = () => Math.floor(Math.random() * 2e9);
 
-  async function pollImage(o) {
+  const POLL_FREE_IMG = ['zimage', 'flux', 'imagen-4'];
+  const POLL_NANO = ['nanobanana-2', 'nanobanana', 'nanobanana-pro'];
+  async function pollImage(o, models) {
     let last;
-    const models = ['zimage', 'flux', 'imagen-4'].concat(S.allowPaid ? ['nanobanana', 'seedream5'] : []);
+    models = models || POLL_FREE_IMG;
     for (const m of models) {
       const q = new URLSearchParams({ model: m, width: o.w, height: o.h, seed: seed(), nologo: 'true' });
       try {
@@ -181,9 +222,9 @@
   /* ---------- EDIT GAMBAR (pakai foto produk + referensi) ---------- */
   function gptSize(w, h) { return w === h ? '1024x1024' : (h > w ? '1024x1536' : '1536x1024'); }
 
-  async function pollEdit(o) {
+  async function pollEdit(o, models) {
     let last;
-    const models = ['gptimage', 'klein', 'flux-2-dev'].concat(S.allowPaid ? ['nanobanana', 'kontext', 'seedream5'] : []);
+    models = models || ['gptimage', 'klein', 'flux-2-dev'];
     for (const m of models) {
       for (const field of ['image', 'image[]']) {
         const fd = new FormData();
@@ -202,6 +243,42 @@
         }
       }
     }
+    throw last;
+  }
+
+  /* ---------- GEMINI IMAGE (Nano Banana) — buat & edit gambar ---------- */
+  function aspectOf(w, h) {
+    const opts = { '1:1': 1, '3:4': 0.75, '4:5': 0.8, '9:16': 0.5625, '16:9': 1.7778 };
+    const r = w / h; let best = '1:1', d = 9;
+    for (const k in opts) { const dd = Math.abs(Math.log(opts[k] / r)); if (dd < d) { d = dd; best = k; } }
+    return best;
+  }
+  async function blobToB64(b) {
+    const buf = new Uint8Array(await b.arrayBuffer()); let bin = '';
+    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }
+  async function geminiImage(o) {
+    let last;
+    const parts = [];
+    for (const b of (o.images || [])) parts.push({ inline_data: { mime_type: b.type || 'image/jpeg', data: await blobToB64(b) } });
+    parts.push({ text: o.prompt });
+    for (const model of list(S.gemImg)) {
+      const body = { contents: [{ role: 'user', parts }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: aspectOf(o.w, o.h) } } };
+      try {
+        const r = await http('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
+          method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': S.keys.gemini }, body: JSON.stringify(body)
+        }, 180000);
+        const j = await r.json();
+        const img = (j.candidates?.[0]?.content?.parts || []).map((p) => p.inlineData || p.inline_data).find((x) => x && x.data);
+        if (!img) throw new AIError('Gemini tidak mengirim gambar (mungkin terfilter)');
+        return { blob: b64ToBlob(img.data, img.mimeType || img.mime_type || 'image/png'), model };
+      } catch (e) {
+        last = e;
+        if (e.status === 401 || e.status === 403) throw e;
+      }
+    }
+    if (last && last.status === 429) last.message = 'kuota habis — gambar Gemini butuh billing aktif di Google AI Studio';
     throw last;
   }
 
@@ -224,31 +301,45 @@
   /* ---------- RANTAI CADANGAN ---------- */
   const has = (k) => () => !!S.keys[k];
   const always = () => true;
+  const nanoOk = (cap) => () => !!S.keys.poll && (S.allowPaid || S.pref[cap] === 'pollnano');
   const CHAINS = {
     text: [
-      { name: 'Gemini', ok: has('gemini'), fn: geminiText },
-      { name: 'Groq', ok: has('groq'), fn: groqText },
-      { name: 'Pollinations', ok: has('poll'), fn: pollText },
-      { name: 'Pollinations gratis (tanpa key)', ok: always, fn: pollFreeText }
+      { id: 'gemini', name: 'Gemini', ok: has('gemini'), fn: geminiText },
+      { id: 'claude', name: 'Claude', ok: has('claude'), fn: claudeText },
+      { id: 'openai', name: 'ChatGPT (OpenAI)', ok: has('openai'), fn: openaiText },
+      { id: 'groq', name: 'Groq', ok: has('groq'), fn: groqText },
+      { id: 'poll', name: 'Pollinations', ok: has('poll'), fn: pollText },
+      { id: 'pollfree', name: 'Pollinations gratis (tanpa key)', ok: always, fn: pollFreeText }
     ],
     vision: [
-      { name: 'Gemini', ok: has('gemini'), fn: geminiText },
-      { name: 'Groq Vision', ok: has('groq'), fn: groqText },
-      { name: 'Pollinations', ok: has('poll'), fn: pollText },
-      { name: 'Pollinations gratis (tanpa key)', ok: always, fn: pollFreeText }
+      { id: 'gemini', name: 'Gemini', ok: has('gemini'), fn: geminiText },
+      { id: 'claude', name: 'Claude', ok: has('claude'), fn: claudeText },
+      { id: 'openai', name: 'ChatGPT (OpenAI)', ok: has('openai'), fn: openaiText },
+      { id: 'groq', name: 'Groq Vision', ok: has('groq'), fn: groqText },
+      { id: 'poll', name: 'Pollinations', ok: has('poll'), fn: pollText },
+      { id: 'pollfree', name: 'Pollinations gratis (tanpa key)', ok: always, fn: pollFreeText }
     ],
     image: [
-      { name: 'Pollinations', ok: has('poll'), fn: pollImage },
-      { name: 'Hugging Face', ok: has('hf'), fn: hfImage },
-      { name: 'Pollinations gratis (tanpa key)', ok: always, fn: pollFreeImage }
+      { id: 'geminiimg', name: 'Gemini Image (key Google)', ok: has('gemini'), fn: geminiImage },
+      { id: 'pollnano', name: 'Gemini Nano Banana via Pollinations', ok: nanoOk('image'), fn: (o) => pollImage(o, POLL_NANO) },
+      { id: 'poll', name: 'Pollinations gratis (Flux/Z-Image)', ok: has('poll'), fn: (o) => pollImage(o) },
+      { id: 'hf', name: 'Hugging Face', ok: has('hf'), fn: hfImage },
+      { id: 'pollfree', name: 'Pollinations gratis (tanpa key)', ok: always, fn: pollFreeImage }
     ],
     edit: [
-      { name: 'Pollinations Edit', ok: has('poll'), fn: pollEdit }
+      { id: 'geminiimg', name: 'Gemini Image (key Google)', ok: has('gemini'), fn: geminiImage },
+      { id: 'pollnano', name: 'Gemini Nano Banana via Pollinations', ok: nanoOk('edit'), fn: (o) => pollEdit(o, ['nanobanana-2', 'nanobanana', 'kontext']) },
+      { id: 'poll', name: 'Pollinations Edit gratis', ok: has('poll'), fn: (o) => pollEdit(o) }
     ],
     video: [
-      { name: 'Pollinations Video', ok: has('poll'), fn: pollVideo }
+      { id: 'poll', name: 'Pollinations Video', ok: has('poll'), fn: pollVideo }
     ]
   };
+  function ordered(cap) {
+    const c = CHAINS[cap]; const pref = S.pref[cap];
+    const first = c.find((p) => p.id === pref);
+    return first ? [first].concat(c.filter((p) => p !== first)) : c.slice();
+  }
 
   const LABEL = { text: 'menulis', vision: 'menganalisis foto', image: 'membuat gambar', edit: 'mengedit foto', video: 'membuat video' };
 
@@ -256,7 +347,7 @@
   const cooldown = {};
   async function run(cap, opts, log) {
     log = log || (() => {});
-    const all = CHAINS[cap].filter((p) => p.ok());
+    const all = ordered(cap).filter((p) => p.ok());
     const now = Date.now();
     let chain = all.filter((p) => !(cooldown[cap + p.name] > now));
     if (!chain.length) chain = all;
@@ -282,11 +373,22 @@
 
   /* ---------- TES KEY ---------- */
   const TESTS = {
-    gemini: async () => { await http('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { headers: { 'x-goog-api-key': S.keys.gemini } }, 20000); },
+    gemini: async () => {
+      const r = await http('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': S.keys.gemini } }, 20000);
+      // Deteksi otomatis nama model gambar Gemini yang tersedia untuk key ini.
+      try {
+        const j = await r.json();
+        const imgs = (j.models || []).filter((m) => /image/.test(m.name) && !/imagen/.test(m.name) && (m.supportedGenerationMethods || []).includes('generateContent'))
+          .map((m) => m.name.replace(/^models\//, '')).sort().reverse();
+        if (imgs.length) { S.gemImg = imgs.join(', '); save(); }
+      } catch (e) {}
+    },
+    openai: async () => { await http('https://api.openai.com/v1/models', { headers: { authorization: 'Bearer ' + S.keys.openai } }, 20000); },
+    claude: async () => { await http('https://api.anthropic.com/v1/models', { headers: { 'x-api-key': S.keys.claude, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' } }, 20000); },
     groq: async () => { await http('https://api.groq.com/openai/v1/models', { headers: { authorization: 'Bearer ' + S.keys.groq } }, 20000); },
     poll: async () => { await oaChat(POLL + '/v1/chat/completions', S.keys.poll, ['openai-fast', 'openai'], { prompt: 'Jawab: ok', temperature: 0 }); },
     hf: async () => { await http('https://huggingface.co/api/whoami-v2', { headers: { authorization: 'Bearer ' + S.keys.hf } }, 20000); }
   };
 
-  window.AI = { S, save, run, parseJSON, TESTS, CHAINS, DEFAULT_GEM, DEFAULT_GROQ, AIError };
+  window.AI = { S, save, run, parseJSON, TESTS, CHAINS, DEFAULT_GEM, DEFAULT_GROQ, DEFAULT_GEMIMG, DEFAULT_OAI, DEFAULT_CLAUDE, AIError };
 })();

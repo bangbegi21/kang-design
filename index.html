@@ -73,8 +73,12 @@
       </select></label>
     </div>
 
-    <h3>API key (gratis)</h3>
-    <p class="muted">Key disimpan hanya di HP ini, tidak dikirim ke mana pun selain ke penyedia AI-nya.</p>
+    <h3>AI utama untuk tiap tugas</h3>
+    <p class="muted">Pilih AI favoritmu. Kalau AI pilihanmu gagal atau kuotanya habis, app tetap otomatis pindah ke cadangan.</p>
+    <div class="form" id="prefForm"></div>
+
+    <h3>API key</h3>
+    <p class="muted">Key disimpan hanya di HP ini, tidak dikirim ke mana pun selain ke penyedia AI-nya. Label <b>Gratis</b> atau <b>Berbayar</b> ada di tiap kartu.</p>
     <div class="keys" id="keys"></div>
 
     <h3>Opsi lanjutan</h3>
@@ -82,6 +86,9 @@
       <label class="row"><input type="checkbox" id="o_paid"> Izinkan model berbayar Pollinations (pakai saldo pollen) bila model gratis gagal</label>
       <label>Model Gemini (urutan cadangan)<input id="o_gem" spellcheck="false"></label>
       <label>Model Groq (urutan cadangan)<input id="o_groq" spellcheck="false"></label>
+      <label>Model gambar Gemini (terisi otomatis saat tombol Tes Gemini ditekan)<input id="o_gemimg" spellcheck="false"></label>
+      <label>Model ChatGPT (urutan cadangan)<input id="o_oai" spellcheck="false"></label>
+      <label>Model Claude (urutan cadangan; claude-haiku-5-5 jauh lebih murah)<input id="o_claude" spellcheck="false"></label>
     </div>
     <button class="btn ghost" id="resetModels" type="button">Kembalikan model default</button>
 

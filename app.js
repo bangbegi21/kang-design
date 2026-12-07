@@ -67,7 +67,7 @@
   }
   function updateSetupNote() {
     $('#setupNote').hidden = Object.values(S.keys).some(Boolean);
-    const n = ['gemini', 'groq', 'poll', 'hf'].filter((k) => S.keys[k]).length;
+    const n = ['gemini', 'claude', 'openai', 'groq', 'poll', 'hf'].filter((k) => S.keys[k]).length;
     $('#statusChip').textContent = n ? n + ' AI aktif' : 'Isi API key';
   }
 
@@ -298,8 +298,10 @@
 
   /* ---------- Pengaturan API key ---------- */
   const KEYS = [
-    { k: 'gemini', name: 'Google Gemini', what: 'Menulis skrip, caption, dan membaca foto. Gratis, paling disarankan.', url: 'https://aistudio.google.com/apikey', how: 'Masuk dengan akun Google → Create API key.' },
-    { k: 'poll', name: 'Pollinations', what: 'Membuat & mengedit gambar, video AI, dan cadangan teks. Ada model gratis.', url: 'https://enter.pollinations.ai', how: 'Masuk dengan GitHub/Google → buat key (pk_ atau sk_).' },
+    { k: 'gemini', name: 'Google Gemini', what: 'Teks & membaca foto: Gratis. Membuat/mengedit gambar (Nano Banana): Berbayar, perlu billing aktif di AI Studio (±Rp550 per gambar).', url: 'https://aistudio.google.com/apikey', how: 'Masuk dengan akun Google → Create API key.' },
+    { k: 'claude', name: 'Claude (Anthropic)', what: 'Menulis skrip, caption & membaca foto. Berbayar per pemakaian (isi saldo minimal di Console).', url: 'https://platform.claude.com/settings/keys', how: 'Daftar di Claude Console → isi saldo → Create Key. Ini terpisah dari langganan claude.ai.' },
+    { k: 'openai', name: 'ChatGPT (OpenAI)', what: 'Menulis skrip, caption & membaca foto. Berbayar per pemakaian.', url: 'https://platform.openai.com/api-keys', how: 'Daftar di OpenAI Platform → isi saldo → Create new secret key. Terpisah dari langganan ChatGPT Plus.' },
+    { k: 'poll', name: 'Pollinations', what: 'Gratis: gambar Flux/Z-Image, edit, video eksperimen. Berbayar (saldo pollen): Gemini Nano Banana tanpa perlu billing Google.', url: 'https://enter.pollinations.ai', how: 'Masuk dengan GitHub/Google → buat key (pk_ atau sk_).' },
     { k: 'groq', name: 'Groq', what: 'Cadangan untuk menulis & membaca foto, sangat cepat. Gratis.', url: 'https://console.groq.com/keys', how: 'Daftar → Create API Key.' },
     { k: 'hf', name: 'Hugging Face', what: 'Cadangan membuat gambar. Kuota gratis kecil per bulan.', url: 'https://huggingface.co/settings/tokens', how: 'Daftar → New token (Read) → centang "Make calls to Inference Providers".' }
   ];
@@ -320,17 +322,31 @@
       S.keys[k] = $('#k_' + k).value.trim(); AI.save(); updateSetupNote();
       if (!S.keys[k]) { toast('Tempel key-nya dulu'); return; }
       d.className = 'dot'; d.textContent = 'mengetes…';
-      try { await AI.TESTS[k](); d.className = 'dot ok'; d.textContent = 'berfungsi'; }
+      try { await AI.TESTS[k](); d.className = 'dot ok'; d.textContent = 'berfungsi'; if (k === 'gemini') $('#o_gemimg').value = S.gemImg; }
       catch (err) { d.className = 'dot bad'; d.textContent = err.message; }
+    });
+  }
+  const PREF_LABEL = { text: 'Menulis skrip & caption', vision: 'Membaca foto produk', image: 'Membuat gambar', edit: 'Mengedit foto produk (pakai foto asli)' };
+  function renderPrefs() {
+    $('#prefForm').innerHTML = Object.keys(PREF_LABEL).map((cap) => `<label>${PREF_LABEL[cap]}<select id="p_${cap}">` +
+      `<option value="auto">Otomatis (urutan bawaan)</option>` +
+      AI.CHAINS[cap].filter((p) => p.id !== 'pollfree').map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('') + '</select></label>').join('');
+    Object.keys(PREF_LABEL).forEach((cap) => {
+      const el = $('#p_' + cap); el.value = S.pref[cap] || 'auto';
+      el.onchange = () => { S.pref[cap] = el.value; AI.save(); toast('Tersimpan'); };
     });
   }
   function bindOptions() {
     $('#o_paid').checked = S.allowPaid;
     $('#o_paid').onchange = (e) => { S.allowPaid = e.target.checked; AI.save(); };
     $('#o_gem').value = S.gem; $('#o_groq').value = S.groq;
+    $('#o_gemimg').value = S.gemImg; $('#o_oai').value = S.oai; $('#o_claude').value = S.claude;
+    $('#o_gemimg').onchange = (e) => { S.gemImg = e.target.value || AI.DEFAULT_GEMIMG; AI.save(); };
+    $('#o_oai').onchange = (e) => { S.oai = e.target.value || AI.DEFAULT_OAI; AI.save(); };
+    $('#o_claude').onchange = (e) => { S.claude = e.target.value || AI.DEFAULT_CLAUDE; AI.save(); };
     $('#o_gem').onchange = (e) => { S.gem = e.target.value || AI.DEFAULT_GEM; AI.save(); };
     $('#o_groq').onchange = (e) => { S.groq = e.target.value || AI.DEFAULT_GROQ; AI.save(); };
-    $('#resetModels').onclick = () => { S.gem = AI.DEFAULT_GEM; S.groq = AI.DEFAULT_GROQ; AI.save(); bindOptions(); toast('Model dikembalikan'); };
+    $('#resetModels').onclick = () => { S.gem = AI.DEFAULT_GEM; S.groq = AI.DEFAULT_GROQ; S.gemImg = AI.DEFAULT_GEMIMG; S.oai = AI.DEFAULT_OAI; S.claude = AI.DEFAULT_CLAUDE; AI.save(); bindOptions(); toast('Model dikembalikan'); };
   }
 
   /* ---------- Tempel teks di gambar (karosel) ---------- */
@@ -460,7 +476,7 @@
 
   /* ---------- Mulai ---------- */
   window.APP = { brand, overlayText, renderSlideshow, toast };
-  renderHome(); renderKeys(); bindBrand(); bindOptions();
+  renderHome(); renderKeys(); renderPrefs(); bindBrand(); bindOptions();
   go(location.hash.slice(1) || 'home');
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
