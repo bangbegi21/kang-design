@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 <header class="top">
@@ -66,6 +66,8 @@
       <label style="display:grid;gap:4px;font-weight:600;font-size:14px">Tambah top-up (Rp)<div class="row2"><input id="saldoTop" inputmode="numeric" placeholder="contoh: 100000"><button class="btn ghost" type="button" id="saldoAdd">Tambah</button></div></label>
       <label style="display:grid;gap:4px;font-weight:600;font-size:14px">Kurs 1 USD (Rp)<input id="saldoRate" inputmode="numeric"></label>
       <div id="saldoLog" style="font-size:13px;color:var(--muted)"></div>
+      <a class="btn sun" href="https://aistudio.google.com/billing" target="_blank" rel="noopener" style="margin-top:4px">Cek saldo asli di Billing AI Studio ↗</a>
+      <small style="text-align:center">Terbuka di Safari dengan akun Google yang sudah login di HP-mu.</small>
     </div>
 
 
@@ -106,7 +108,7 @@
 
     <h3>Pasang di iPhone</h3>
     <p class="muted">Buka app ini di Safari, ketuk tombol Bagikan, lalu pilih <b>Tambahkan ke Layar Utama</b>.</p>
-    <p class="muted" id="verLine">Versi app: 7 (tombol saldo Gemini diperbaiki)</p>
+    <p class="muted" id="verLine">Versi app: 8 (link Billing AI Studio di kotak saldo)</p>
     <button class="btn ghost" id="forceUpdate" type="button">Cek & muat versi terbaru</button>
   </section>
 </main>
@@ -130,8 +132,8 @@
 </div>
 <div class="toast" id="toast" hidden></div>
 
-<script src="providers.js?v=7"></script>
-<script src="workflows.js?v=7"></script>
-<script src="app.js?v=7"></script>
+<script src="providers.js?v=8"></script>
+<script src="workflows.js?v=8"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>
