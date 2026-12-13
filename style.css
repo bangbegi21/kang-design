@@ -127,3 +127,29 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid v
 .bk-banner .btn.sun{background:#181614;color:#fff}
 #bkBox label.row{display:flex;gap:10px;align-items:flex-start;font-size:15px}
 #bkBox label.row input{width:22px;height:22px;flex:none}
+/* Katalog produk */
+.plist{display:grid;gap:12px;margin:14px 0 30px}
+.pcard{display:flex;gap:12px;align-items:center;text-align:left;border:2px solid var(--ink);border-radius:16px;background:var(--card);color:var(--ink);padding:10px;font-family:inherit;cursor:pointer;box-shadow:3px 3px 0 var(--ink)}
+.pcard img,.pcard .noimg{width:76px;height:76px;flex:none;border-radius:12px;object-fit:cover;background:var(--field);border:2px solid var(--line)}
+.pcard .noimg{display:grid;place-items:center;font-size:11px;color:var(--muted);text-align:center;padding:4px}
+.pc-b{display:grid;gap:4px}
+.pc-b b{font-size:17px}
+.pc-b small{color:var(--muted);font-size:13px}
+.pc-b .bad,.bad{color:var(--red)}
+.vchips{display:flex;flex-wrap:wrap;gap:4px}
+.vchips i{font-style:normal;font-size:12px;font-weight:600;border:1.5px solid var(--line);border-radius:99px;padding:1px 8px}
+.vars{display:grid;gap:12px;margin:10px 0}
+.var{border:2px solid var(--line);border-radius:16px;padding:12px;display:grid;gap:10px}
+.var label{display:grid;gap:4px;font-weight:600;font-size:14px}
+.var-h{display:flex;gap:8px}
+.var-h input{flex:1;font-weight:700}
+.var-h .btn{min-height:44px;padding:6px 12px;font-size:14px}
+.th{position:relative;display:inline-block}
+.th button{position:absolute;top:-6px;right:-6px;width:28px;height:28px;border-radius:50%;border:2px solid var(--bg);background:var(--ink);color:var(--bg);font:700 16px/1 inherit;font-family:inherit;cursor:pointer;padding:0}
+.addph{width:72px;height:72px;border:2px dashed var(--line);border-radius:10px;display:grid;place-items:center;font-weight:700;font-size:13px;cursor:pointer;color:var(--muted)}
+.pick{display:grid;gap:4px}
+.pick label{display:grid;gap:4px;font-weight:600;font-size:14px}
+.pick small{font-size:13px}
+.drop.from-cat input[type=file]{display:none}
+.drop.from-cat{border-style:solid;border-color:var(--sun)}
+#prodEdit h3{margin-top:22px}
