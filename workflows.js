@@ -57,7 +57,7 @@
   const fromCat = (v) => !!(v.catalog && v.catalog.info);
   async function productInfo(ctx, v, notes) {
     if (fromCat(v)) {
-      ctx.step('Memakai produk dari katalog: ' + v.catalog.name + ' · ' + v.catalog.variant + ' (deskripsi terkunci, ' + (v.photo || []).length + ' foto master)');
+      ctx.step('Memakai foto produk master: ' + v.catalog.name + ' · ' + v.catalog.variant + ' (deskripsi terkunci, ' + (v.photo || []).length + ' foto master)');
       return Object.assign({}, v.catalog.info);
     }
     return analyzeProduct(ctx, v.photo, notes);
@@ -457,7 +457,7 @@
     doneMsg: 'Latar siap. Atur produknya dengan penggeser, lalu tekan Simpan foto ini supaya masuk tab Hasil.',
     estimate: (v) => ({ items: [{ cap: (v.refs || []).length ? 'edit' : 'image', n: +v.n || 1, unit: 'latar', q: v.quality }] }),
     fields: [
-      { id: 'photo', type: 'photos', label: 'Foto produk (background polos, maks 4). Lebih rapi kalau pilih dari katalog yang sudah dipotong ✂', max: 4, required: true },
+      { id: 'photo', type: 'photos', label: 'Foto produk (background polos, maks 4). Lebih rapi kalau pilih dari foto produk master', max: 4, required: true },
       { id: 'bg', type: 'seg', label: 'Latar', options: [['putih', 'Putih polos'], ['abu', 'Studio abu'], ['kayu', 'Lantai kayu'], ['pantai', 'Pantai'], ['batu', 'Batu & air'], ['warna', 'Warna brand'], ['ref', 'Tiru foto contoh'], ['custom', 'Tulis sendiri']], value: 'kayu' },
       { id: 'refs', type: 'photos', label: 'Foto contoh suasana (jika pilih "Tiru foto contoh")', max: 1 },
       { id: 'custom', type: 'text', label: 'Latar tulis sendiri (jika pilih "Tulis sendiri")', placeholder: 'contoh: di atas handuk pantai bergaris biru, cahaya sore' },
@@ -469,15 +469,17 @@
     ],
     async run(v, ctx) {
       ctx.step('Menyiapkan potongan produk asli');
-      const cutsSaved = (v.catalog && v.catalog.cuts) || [];
+      // Dari foto master: semua sisi bisa dipilih di penyusun. Foto unggahan baru: maks 4.
+      const src = v.catalog && v.catalog.all ? v.catalog.all : v.photo.map((p) => ({ blob: p.blob, cut: null }));
       const cuts = [];
-      for (let i = 0; i < v.photo.length; i++) {
-        if (cutsSaved[i]) { cuts.push(cutsSaved[i]); continue; }
-        try { cuts.push(await window.APP.cutout(v.photo[i].blob)); }
+      for (let i = 0; i < src.length; i++) {
+        if (src[i].cut) { cuts.push(src[i].cut); continue; }
+        try { cuts.push(await window.APP.cutout(src[i].blob)); }
         catch (e) { ctx.log('Foto ' + (i + 1) + ' tidak bisa dipotong otomatis: ' + e.message, 'err'); }
       }
+      const cutsSaved = src.map((x) => x.cut);
       if (!cuts.length) throw new Error('produk belum bisa dipotong dari background. Buka tab Produk, ketuk ✂ di fotonya dan atur kepekaannya, atau foto ulang dengan background polos');
-      ctx.log(cuts.length + ' potongan siap' + (cutsSaved.some(Boolean) ? ' (dari katalog)' : ' (dipotong otomatis, cek tepinya)'), 'ok');
+      ctx.log(cuts.length + ' potongan siap' + (cutsSaved.some(Boolean) ? ' (dari foto master)' : ' (dipotong otomatis, cek tepinya)'), 'ok');
       const cam = { eye: 'camera slightly above the surface, about 15-25 degrees, like a product shot on a table', high: 'camera looking down at about 45 degrees', top: 'camera pointing straight down (flat lay, top view)' }[v.cam];
       const scene = v.bg === 'custom' ? (v.custom || BACKGROUNDS.kayu) : v.bg === 'ref' ? '' : BACKGROUNDS[v.bg];
       const ref = v.bg === 'ref' && (v.refs || [])[0];

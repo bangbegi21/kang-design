@@ -55,12 +55,13 @@
     studio: `<svg viewBox="0 0 300 130" preserveAspectRatio="xMidYMid slice"><rect width="300" height="130" fill="#ffc72c"/><path d="M0 92 Q150 70 300 92 V130 H0z" fill="#fff8e1"/><ellipse cx="150" cy="104" rx="60" ry="8" fill="#0002"/>${sandal(132, 62, -14, '#fff', '#e84828')}${sandal(170, 64, 10, '#fff', '#e84828')}<rect x="236" y="18" width="40" height="28" rx="6" fill="#181614"/><circle cx="256" cy="32" r="8" fill="#ffc72c" stroke="#fff" stroke-width="3"/></svg>`,
     ref: `<svg viewBox="0 0 300 130" preserveAspectRatio="xMidYMid slice"><rect width="300" height="130" fill="#ffc72c"/><rect x="22" y="20" width="92" height="92" rx="10" fill="#7fd1d8" stroke="#181614" stroke-width="3"/><path d="M22 84 Q68 66 114 84 V102 a10 10 0 0 1-10 10 H32 a10 10 0 0 1-10-10z" fill="#f2d49b"/><circle cx="92" cy="40" r="10" fill="#fff4"/><path d="M128 66 h34 m-10 -10 l10 10 l-10 10" stroke="#181614" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/><rect x="176" y="20" width="102" height="92" rx="10" fill="#7fd1d8" stroke="#181614" stroke-width="3"/><path d="M176 84 Q227 66 278 84 V102 a10 10 0 0 1-10 10 H186 a10 10 0 0 1-10-10z" fill="#f2d49b"/>${sandal(227, 66, 18, '#fff', '#e84828')}</svg>`,
     carousel: `<svg viewBox="0 0 300 130" preserveAspectRatio="xMidYMid slice"><rect width="300" height="130" fill="#ffc72c"/><rect x="14" y="22" width="78" height="96" rx="10" fill="#fff8e1" stroke="#181614" stroke-width="3"/><rect x="111" y="14" width="78" height="104" rx="10" fill="#181614"/><rect x="208" y="22" width="78" height="96" rx="10" fill="#fff8e1" stroke="#181614" stroke-width="3"/><rect x="122" y="26" width="56" height="8" rx="4" fill="#ffc72c"/><rect x="122" y="40" width="40" height="6" rx="3" fill="#fff8"/>${sandal(150, 84, 20, '#fff', '#e84828')}<rect x="24" y="34" width="44" height="7" rx="3" fill="#181614"/><rect x="218" y="34" width="50" height="7" rx="3" fill="#181614"/>${sandal(52, 86, -12, '#fff', '#181614')}${sandal(248, 86, 14, '#e84828', '#181614')}</svg>`,
+    master: `<svg viewBox="0 0 300 130" preserveAspectRatio="xMidYMid slice"><rect width="300" height="130" fill="#181614"/>${[0, 180, 90, -90, 30, 0].map((r, i) => `<rect x="${12 + i * 47}" y="18" width="40" height="64" rx="8" fill="#fff"/><g transform="translate(${32 + i * 47} 50) scale(.42)">${sandal(0, 0, r, i === 5 ? '#e84828' : '#fff', '#e84828')}</g>`).join('')}<rect x="96" y="94" width="108" height="26" rx="13" fill="#ffc72c"/><text x="150" y="112" text-anchor="middle" font-family="Plus Jakarta Sans,sans-serif" font-weight="800" font-size="14" fill="#181614">✓ FIX</text></svg>`,
     paste: `<svg viewBox="0 0 300 130" preserveAspectRatio="xMidYMid slice"><rect width="300" height="130" fill="#ffc72c"/><rect x="150" y="16" width="128" height="100" rx="10" fill="#7fd1d8" stroke="#181614" stroke-width="3"/><path d="M150 86 Q214 70 278 86 V106 a10 10 0 0 1-10 10 H160 a10 10 0 0 1-10-10z" fill="#c99a5b"/><ellipse cx="214" cy="96" rx="34" ry="6" fill="#0003"/><rect x="40" y="18" width="70" height="96" rx="10" fill="none" stroke="#181614" stroke-width="3" stroke-dasharray="7 6"/>${sandal(75, 66, -10, '#fff', '#e84828')}<path d="M118 66 h22 m-8 -8 l8 8 l-8 8" stroke="#181614" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>${sandal(214, 62, 12, '#fff', '#e84828')}</svg>`,
     video: `<svg viewBox="0 0 300 130" preserveAspectRatio="xMidYMid slice"><rect width="300" height="130" fill="#ffc72c"/><rect x="98" y="8" width="104" height="114" rx="14" fill="#181614"/><rect x="106" y="16" width="88" height="98" rx="8" fill="#e84828"/>${sandal(150, 62, -22, '#fff', '#181614')}<circle cx="150" cy="98" r="0" /><path d="M40 50 l18 14 -18 14z" fill="#181614"/><rect x="226" y="40" width="50" height="8" rx="4" fill="#181614"/><rect x="226" y="56" width="36" height="8" rx="4" fill="#181614"/><rect x="226" y="72" width="44" height="8" rx="4" fill="#181614"/></svg>`
   };
 
   function renderHome() {
-    $('#wfGrid').innerHTML = WORKFLOWS.map((w) =>
+    $('#wfGrid').innerHTML = `<button class="wf master" data-go="products">${ART.master}<b>Foto produk master</b><span>Mulai di sini. Foto produkmu dari semua sisi, dirapikan AI jadi background putih, lalu tandai Fix. Semua menu di bawah memakai foto ini.</span></button>` + WORKFLOWS.map((w) =>
       `<button class="wf" data-wf="${w.id}">${ART[w.art] || ''}<b>${esc(w.title)}</b><span>${esc(w.desc)}</span></button>`).join('');
     $('#wfGrid').addEventListener('click', (e) => {
       const b = e.target.closest('[data-wf]');
@@ -158,7 +159,7 @@
   const photoStore = {};
   function fieldHTML(f) {
     const lab = esc(f.label) + (f.required ? ' *' : '');
-    const pick = f.id === 'photo' ? `<div class="pick"><label>Produk dari katalog<select id="f_catalog"><option value="">Memuat katalog…</option></select></label><small class="muted" id="catHint"></small></div>` : '';
+    const pick = f.id === 'photo' ? `<div class="pick"><label>Foto produk master<select id="f_catalog"><option value="">Memuat…</option></select></label><small class="muted" id="catHint"></small></div>` : '';
     if (f.type === 'photos') return pick + `<div class="drop"><b>${lab}</b><input type="file" accept="image/*" ${f.max > 1 ? 'multiple' : ''} id="f_${f.id}"><div class="thumbs" id="t_${f.id}"></div></div>`;
     if (f.type === 'seg' || f.type === 'checks') {
       const t = f.type === 'seg' ? 'radio' : 'checkbox';
@@ -632,22 +633,57 @@
     return { name_id: label, type: p.type || 'sandal', description_id: did, description_en: den, fromCatalog: true };
   }
 
+  /* ---------- Foto produk master ----------
+     Produk → varian warna → foto tiap sisi. Tiap foto yang diambil dirapikan AI jadi foto studio
+     background putih (produk tidak diubah). Kalau hasilnya kurang pas: Ulangi. Setelah semua beres,
+     varian ditandai Fix, dan hanya varian Fix yang dipakai menu lain. */
+  const SIDES = [
+    ['depan', 'Depan', 'front view'], ['belakang', 'Belakang', 'back view (heel side)'], ['kanan', 'Kanan', 'right side view'],
+    ['kiri', 'Kiri', 'left side view'], ['atas', 'Atas', 'top view, looking straight down'], ['bawah', 'Bawah (sol)', 'bottom view showing the outsole'],
+    ['serong', 'Serong (opsional)', 'three-quarter front view']
+  ];
+  const MAIN_SIDES = SIDES.slice(0, 6).map((s) => s[0]);
+  const USE_ORDER = ['depan', 'serong', 'kanan', 'atas', 'kiri', 'belakang', 'bawah']; // urutan foto yang dikirim ke AI (maks 4)
+  const slotImg = (sl) => sl && (sl.use === 'raw' ? sl.raw : sl.clean || sl.raw);
+  // Varian lama (v17) masih menyimpan daftar foto tanpa sisi: dipindah ke slot berurutan, memakai foto asli.
+  function migrate(v) {
+    v.slots = v.slots || {};
+    if (v.photos && v.photos.length) {
+      v.photos.forEach((b, i) => { const k = USE_ORDER[i]; if (k && !v.slots[k]) v.slots[k] = { raw: b, use: 'raw', cut: (v.cuts || [])[i] || null }; });
+      if (v.fixed === undefined) v.fixed = true; // sudah dipakai di versi sebelumnya, jadi tetap bisa dipilih
+    }
+    delete v.photos; delete v.cuts; delete v.cutTol;
+    return v;
+  }
+  // Ubah semua gambar di slot (asli, hasil AI, potongan) dengan fungsi f: Blob → teks untuk backup, atau sebaliknya.
+  async function slotsConv(v, f) {
+    const slots = {};
+    for (const [k, sl] of Object.entries(v.slots || {})) {
+      slots[k] = Object.assign({}, sl, { busy: false });
+      for (const key of ['raw', 'clean', 'cut']) if (sl[key]) slots[k][key] = await f(sl[key]);
+    }
+    return Object.assign({}, v, { slots });
+  }
+  const finals = (v) => USE_ORDER.filter((k) => slotImg((v.slots || {})[k])).map((k) => ({ side: k, blob: slotImg(v.slots[k]), cut: v.slots[k].cut || null }));
+  const sideName = (k) => (SIDES.find((s) => s[0] === k) || [k, k])[1];
+
   /* Daftar produk */
   let prodUrls = [];
   const freeUrls = () => { prodUrls.forEach(URL.revokeObjectURL); prodUrls = []; };
   const objUrl = (b) => { const u = URL.createObjectURL(b); prodUrls.push(u); return u; };
   async function renderProducts() {
+    if (busy > 0 && ed) return; // proses AI masih jalan di editor
     freeUrls();
     $('#prodEdit').hidden = true; $('#prodListWrap').hidden = false;
     const list = await prodAll();
+    list.forEach((p) => (p.variants || []).forEach(migrate));
     const el = $('#prodList');
-    if (!list.length) { el.innerHTML = '<div class="empty">Belum ada produk. Tambahkan produkmu sekali, nanti tinggal dipilih saat membuat konten.</div>'; return; }
+    if (!list.length) { el.innerHTML = '<div class="empty">Belum ada produk. Tambahkan produkmu sekali, nanti semua menu tinggal memakai foto masternya.</div>'; return; }
     el.innerHTML = list.map((p) => {
-      const first = (p.variants || []).find((v) => v.photos && v.photos.length);
-      const nph = (p.variants || []).reduce((a, v) => a + (v.photos || []).length, 0);
-      return `<button class="pcard" type="button" data-pid="${esc(p.id)}">${first ? `<img src="${objUrl(first.photos[0])}" alt="">` : '<span class="noimg">Belum ada foto</span>'}` +
-        `<span class="pc-b"><b>${esc(p.name || 'Tanpa nama')}</b><span class="vchips">${(p.variants || []).map((v) => `<i>${esc(v.name || '-')}</i>`).join('')}</span>` +
-        `<small>${nph} foto master · ${(p.shape_id || '').trim() ? 'deskripsi terkunci ✓' : '<b class="bad">deskripsi belum diisi</b>'}</small></span></button>`;
+      const first = (p.variants || []).map(finals).find((f) => f.length);
+      return `<button class="pcard" type="button" data-pid="${esc(p.id)}">${first ? `<img src="${objUrl(first[0].blob)}" alt="">` : '<span class="noimg">Belum ada foto</span>'}` +
+        `<span class="pc-b"><b>${esc(p.name || 'Tanpa nama')}</b><span class="vchips">${(p.variants || []).map((v) => `<i class="${v.fixed ? 'fix' : ''}">${esc(v.name || '-')}${v.fixed ? ' ✓ Fix' : ''}</i>`).join('')}</span>` +
+        `<small>${(p.shape_id || '').trim() ? 'deskripsi terkunci ✓' : '<b class="bad">deskripsi belum diisi</b>'}</small></span></button>`;
     }).join('');
   }
   $('#prodList').addEventListener('click', async (e) => {
@@ -657,99 +693,184 @@
   });
   $('#prodNew').onclick = () => openProduct(null);
 
-  /* Editor produk */
-  let ed = null, edNew = false;
+  /* Editor produk (tersimpan otomatis) */
+  let ed = null, busy = 0, saveT = null;
+  const newVar = () => ({ id: uid('v'), name: '', color_id: '', slots: {}, fixed: false });
+  function autosave() {
+    clearTimeout(saveT);
+    saveT = setTimeout(async () => {
+      if (!ed) return;
+      ed.updated = Date.now();
+      try { await prodPut(ed); $('#peSaved').textContent = 'Tersimpan otomatis'; } catch (err) { $('#peSaved').textContent = 'Gagal menyimpan: ' + err.message; }
+    }, 400);
+  }
   function openProduct(p) {
-    edNew = !p;
-    ed = p ? JSON.parse(JSON.stringify(Object.assign({}, p, { variants: [] }))) : { id: uid('p'), name: '', type: '', shape_id: '', shape_en: '', shape_src: '', notes: '', created: Date.now() };
-    // Blob tidak ikut JSON, jadi varian disalin manual.
-    ed.variants = p ? p.variants.map((v) => Object.assign({}, v, { photos: (v.photos || []).slice(), cuts: (v.cuts || []).slice() })) : [{ id: uid('v'), name: '', color_id: '', photos: [] }];
+    const isNew = !p;
+    const keep = p ? p.variants : null;
+    ed = p ? Object.assign({}, p) : { id: uid('p'), name: '', type: '', shape_id: '', shape_en: '', shape_src: '', notes: '', created: Date.now() };
+    ed.variants = keep ? keep.map((v) => migrate(Object.assign({}, v, { slots: Object.assign({}, v.slots) }))) : [newVar()];
     $('#prodListWrap').hidden = true;
     const box = $('#prodEdit'); box.hidden = false;
-    box.innerHTML = `<button class="back" type="button" data-pe="back">‹ Katalog produk</button><h2>${edNew ? 'Produk baru' : 'Edit produk'}</h2>
+    box.innerHTML = `<button class="back" type="button" data-pe="back">‹ Foto produk master</button><h2>${isNew ? 'Produk baru' : 'Edit produk'}</h2>
       <div class="form"><label>Nama produk *<input data-k="name" placeholder="contoh: Model 1"></label>
       <label>Jenis produk<input data-k="type" placeholder="contoh: sandal slide anak"></label></div>
       <h3>Varian warna</h3>
-      <p class="muted">Tiap warna punya foto master sendiri, maks 4 foto (depan, samping, atas, sol). Foto terbaik: background polos, cahaya terang, produk utuh terlihat, tidak buram.</p>
-      <p class="muted">Ketuk ✂ di foto untuk memotong background-nya. Potongan ini dipakai workflow <b>Tempel produk asli</b> (bentuk produk 100% foto aslimu).</p>
+      <p class="muted">Ambil foto tiap sisi. Setiap foto dirapikan AI jadi foto studio background putih tanpa mengubah produknya. Kalau hasilnya kurang pas, ketuk fotonya lalu <b>Ulangi</b>. Kalau semua sisi sudah bagus, tekan <b>Tandai Fix</b>: hanya foto yang sudah Fix yang dipakai menu lain.</p>
+      <label class="row tidy"><input type="checkbox" id="peAuto"> Rapikan otomatis dengan AI saat foto diambil (${AI.unitCost('edit', 'std').idr ? '±' + rp(AI.unitCost('edit', 'std').idr) + '/foto' : 'gratis'})</label>
       <div id="peVars" class="vars"></div>
       <button class="btn ghost" type="button" data-pe="addvar">+ Tambah varian warna</button>
       <h3>Deskripsi terkunci</h3>
-      <p class="muted">Selalu ikut dikirim ke AI setiap membuat konten produk ini, supaya bentuknya tidak berubah-ubah. Foto tidak perlu dianalisis ulang setiap kali.</p>
+      <p class="muted">Selalu ikut dikirim ke AI setiap membuat konten produk ini, supaya bentuknya tidak berubah-ubah.</p>
       <button class="btn sun" type="button" data-pe="ai">Isi otomatis dari foto master (AI)</button>
       <div class="form"><label>Bentuk & detail (sama untuk semua warna)<textarea data-k="shape_id" rows="5" placeholder="contoh: sandal slide anak, satu tali lebar di depan dengan logo bintang timbul di tengah, sol tebal dengan pola gerigi di bawah"></textarea></label>
       <label>Yang wajib terlihat / tidak boleh berubah (opsional)<textarea data-k="notes" rows="2" placeholder="contoh: logo di tali harus selalu terlihat dan tidak boleh dipindah"></textarea></label></div>
       <small id="peMsg" class="muted"></small>
-      <div class="plan-acts"><button class="btn sun" type="button" data-pe="save">Simpan produk</button>${edNew ? '' : '<button class="btn ghost" type="button" data-pe="del">Hapus produk</button>'}</div>`;
-    box.querySelectorAll('[data-k]').forEach((el) => { el.value = ed[el.dataset.k] || ''; el.oninput = () => { ed[el.dataset.k] = el.value; }; });
+      <div class="plan-acts"><button class="btn sun" type="button" data-pe="back">Selesai</button>${isNew ? '' : '<button class="btn ghost" type="button" data-pe="del">Hapus produk</button>'}</div>
+      <small id="peSaved" class="muted"></small>`;
+    box.querySelectorAll('[data-k]').forEach((el) => { el.value = ed[el.dataset.k] || ''; el.oninput = () => { ed[el.dataset.k] = el.value; autosave(); }; });
+    const auto = $('#peAuto'); auto.checked = localStorage.getItem('kd_tidy') !== '0';
+    auto.onchange = () => { try { localStorage.setItem('kd_tidy', auto.checked ? '1' : '0'); } catch (e) {} };
     renderVars();
     window.scrollTo(0, 0);
   }
   function renderVars() {
     freeUrls();
     const wrap = $('#peVars');
-    wrap.innerHTML = ed.variants.map((v, i) => `<div class="var" data-vi="${i}"><div class="var-h"><input data-vk="name" placeholder="Nama warna, contoh: Hitam">` +
-      (ed.variants.length > 1 ? `<button class="btn ghost" type="button" data-pe="delvar">Hapus</button>` : '') + `</div>` +
-      `<div class="thumbs">${v.photos.map((b, j) => `<span class="th"><img src="${objUrl((v.cuts || [])[j] || b)}" alt="Foto ${j + 1}" class="${(v.cuts || [])[j] ? 'cut' : ''}"><button type="button" data-pe="delph" data-j="${j}" aria-label="Hapus foto ${j + 1}">×</button><button type="button" class="cutb${(v.cuts || [])[j] ? ' on' : ''}" data-pe="cut" data-j="${j}" aria-label="Potong background foto ${j + 1}">✂</button></span>`).join('')}` +
-      (v.photos.length < 4 ? `<label class="addph">+ Foto<input type="file" accept="image/*" multiple hidden data-pe="addph"></label>` : '') + `</div>` +
-      `<label>Warna & detail varian ini<textarea data-vk="color_id" rows="2" placeholder="contoh: tali hitam doff, sol atas hitam, sol bawah abu tua, logo putih"></textarea></label></div>`).join('');
+    wrap.innerHTML = ed.variants.map((v, i) => {
+      const have = MAIN_SIDES.filter((k) => slotImg(v.slots[k])).length;
+      const tiles = SIDES.map(([k, lab]) => {
+        const sl = v.slots[k], img = slotImg(sl);
+        const badge = !sl ? '' : sl.busy ? '<span class="sb">AI merapikan…</span>' : sl.err ? '<span class="sb bad">Gagal</span>' : sl.use === 'raw' || !sl.clean ? '<span class="sb">Foto asli</span>' : '<span class="sb ok">Background putih</span>';
+        return `<button type="button" class="slot${img ? ' has' : ''}" data-side="${k}" ${v.fixed && !img ? 'disabled' : ''}>${img ? `<img src="${objUrl(img)}" alt="">` : '<span class="plus">+</span>'}${sl && sl.busy ? '<span class="spin"></span>' : ''}<b>${lab}</b>${badge}</button>`;
+      }).join('');
+      return `<div class="var${v.fixed ? ' fixed' : ''}" data-vi="${i}"><div class="var-h"><input data-vk="name" placeholder="Nama warna, contoh: Hitam" ${v.fixed ? 'disabled' : ''}>` +
+        (ed.variants.length > 1 && !v.fixed ? `<button class="btn ghost" type="button" data-pe="delvar">Hapus</button>` : '') + `</div>` +
+        `<div class="slots">${tiles}</div>` +
+        `<label>Warna & detail varian ini<textarea data-vk="color_id" rows="2" placeholder="contoh: tali hitam doff, sol atas hitam, sol bawah abu tua, logo putih"></textarea></label>` +
+        `<div class="fixbar">${v.fixed ? '<span class="fixchip">✓ Fix · dipakai semua menu</span><button class="btn ghost" type="button" data-pe="unfix">Buka lagi untuk diulang</button>'
+          : `<span class="muted">${have}/6 sisi terisi</span><button class="btn sun" type="button" data-pe="fix">Tandai Fix</button>`}</div></div>`;
+    }).join('');
     wrap.querySelectorAll('[data-vi]').forEach((card) => {
       const v = ed.variants[+card.dataset.vi];
-      card.querySelectorAll('[data-vk]').forEach((el) => { el.value = v[el.dataset.vk] || ''; el.oninput = () => { v[el.dataset.vk] = el.value; }; });
+      card.querySelectorAll('[data-vk]').forEach((el) => { el.value = v[el.dataset.vk] || ''; el.oninput = () => { v[el.dataset.vk] = el.value; autosave(); }; });
     });
   }
-  $('#prodEdit').addEventListener('change', async (e) => {
-    const inp = e.target.closest('[data-pe=addph]'); if (!inp) return;
-    const v = ed.variants[+inp.closest('[data-vi]').dataset.vi];
-    const files = [...inp.files].slice(0, 4 - v.photos.length);
-    if (inp.files.length > files.length) toast('Maksimal 4 foto per warna');
-    try { for (const f of files) v.photos.push((await prepPhoto(f, 1024)).blob); } catch (err) { toast('Foto tidak bisa dibaca, coba foto lain'); }
-    renderVars();
-  });
-  let delProdArm = false, aiArm = false;
+  // Pilih foto untuk satu sisi (input file dibuat saat diketuk supaya iPhone langsung membuka kamera/galeri).
+  function pickFile(cb) {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+    inp.onchange = () => { if (inp.files[0]) cb(inp.files[0]); };
+    inp.click();
+  }
+  async function setRaw(v, k, file) {
+    let raw;
+    try { raw = (await prepPhoto(file, 1280)).blob; } catch (err) { toast('Foto tidak bisa dibaca, coba foto lain'); return; }
+    v.slots[k] = { raw, clean: null, use: 'raw', cut: null };
+    renderVars(); autosave();
+    if ($('#peAuto') && $('#peAuto').checked) tidy(v, k);
+  }
+  // AI merapikan satu foto jadi foto studio background putih. Produk tidak boleh berubah sedikit pun.
+  async function tidy(v, k) {
+    const sl = v.slots[k]; if (!sl || sl.busy) return;
+    const view = (SIDES.find((s) => s[0] === k) || [])[2] || 'product view';
+    sl.busy = true; sl.err = ''; busy++; renderVars();
+    try {
+      const r = await AI.run('edit', {
+        images: [sl.raw], w: 1024, h: 1024, quality: 'std',
+        prompt: 'This is a seller\'s photo of a footwear product, ' + view + '. Turn it into a clean professional e-commerce MASTER photo of EXACTLY this product: pure seamless white background (#FFFFFF), soft even studio lighting, a subtle natural contact shadow, product centred and fully visible with some margin, same viewing angle (' + view + '). ' +
+          'Keep the product 100% identical: shape, proportions, colours, logo and its placement, straps, sole thickness and outsole pattern, materials, texture and stitching. ' +
+          'Only remove the background, clutter, hands and reflections, and correct lighting, white balance and sharpness. Do not redesign, add or remove any part. No text, no watermark, no extra objects.' +
+          ((ed.notes || '').trim() ? ' Must stay visible/unchanged: ' + ed.notes.trim() : '')
+      }, () => {});
+      sl.clean = r.blob; sl.use = 'clean'; sl.cut = null; sl.by = r.provider;
+    } catch (err) { sl.err = err.message; toast('Merapikan foto ' + sideName(k) + ' gagal: ' + err.message.split('. Solusi')[0]); }
+    sl.busy = false; busy--;
+    if (ed && ed.variants.includes(v)) { renderVars(); autosave(); }
+    else { const p = (await prodAll()).find((x) => x.variants.some((y) => y.id === v.id)); if (p) { p.variants = p.variants.map((y) => (y.id === v.id ? v : y)); await prodPut(p); } }
+  }
+  // Lembar satu sisi: lihat hasil, bandingkan dengan asli, ulangi, ganti, potong background.
+  function openSlot(v, k) {
+    const sl = v.slots[k]; if (!sl) return;
+    const m = document.createElement('div'); m.className = 'viewer cutter';
+    const urls2 = [];
+    const u = (b) => { const x = URL.createObjectURL(b); urls2.push(x); return x; };
+    const close = () => { urls2.forEach(URL.revokeObjectURL); m.remove(); };
+    const draw = () => {
+      const ci = AI.unitCost('edit', 'std').idr, cost = ci ? '±' + rp(ci) : 'gratis';
+      m.innerHTML = `<div class="viewer-in"><b>${esc(sideName(k))} · ${esc(v.name || '')}</b>
+        <div class="pair">${sl.clean ? `<figure class="${sl.use !== 'raw' ? 'on' : ''}"><img src="${u(sl.clean)}" alt=""><figcaption>Hasil AI${sl.by ? ' · ' + esc(sl.by) : ''}</figcaption></figure>` : ''}<figure class="${sl.use === 'raw' || !sl.clean ? 'on' : ''}"><img src="${u(sl.raw)}" alt=""><figcaption>Foto asli</figcaption></figure></div>
+        ${sl.err ? `<small class="bad">Terakhir gagal: ${esc(sl.err)}</small>` : ''}
+        ${v.fixed ? '<small class="cmsg">Varian ini sudah Fix. Buka lagi dulu kalau mau mengulang.</small><div class="viewer-actions"><button class="btn ghost" type="button" data-s="close">Tutup</button></div>' : `<div class="viewer-actions">
+        <button class="btn" type="button" data-s="redo">${sl.clean ? 'Ulangi dengan AI' : 'Rapikan dengan AI'} (${cost})</button>
+        ${sl.clean ? `<button class="btn ghost" type="button" data-s="toggle">${sl.use === 'raw' ? 'Pakai hasil AI' : 'Pakai foto asli saja'}</button>` : ''}
+        <button class="btn ghost" type="button" data-s="retake">Ganti foto</button>
+        <button class="btn ghost" type="button" data-s="cut">✂ Potong background${sl.cut ? ' ✓' : ''}</button>
+        <button class="btn ghost" type="button" data-s="del">Hapus sisi ini</button>
+        <button class="btn ghost" type="button" data-s="close">Tutup</button></div>
+        <small class="cmsg">Bandingkan dengan foto asli: kalau ada bagian produk yang berubah, tekan Ulangi atau pakai foto asli.</small>`}</div>`;
+    };
+    m.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-s]'); if (!b) return;
+      const a = b.dataset.s;
+      if (a === 'redo') { close(); tidy(v, k); }
+      else if (a === 'toggle') { sl.use = sl.use === 'raw' ? 'clean' : 'raw'; sl.cut = null; renderVars(); autosave(); urls2.forEach(URL.revokeObjectURL); draw(); }
+      else if (a === 'retake') { close(); pickFile((f) => setRaw(v, k, f)); }
+      else if (a === 'cut') { close(); openCutter(sl); }
+      else if (a === 'del') { delete v.slots[k]; close(); renderVars(); autosave(); }
+      else close();
+    });
+    draw(); document.body.appendChild(m);
+  }
   $('#prodEdit').addEventListener('click', async (e) => {
+    const slot = e.target.closest('button.slot');
+    if (slot) {
+      const v = ed.variants[+slot.closest('[data-vi]').dataset.vi], k = slot.dataset.side;
+      if (v.slots[k] && v.slots[k].busy) { toast('AI masih merapikan foto ini'); return; }
+      if (v.slots[k]) openSlot(v, k); else if (!v.fixed) pickFile((f) => setRaw(v, k, f));
+      return;
+    }
     const b = e.target.closest('button[data-pe]'); if (!b) return;
     const a = b.dataset.pe, card = b.closest('[data-vi]'), v = card && ed.variants[+card.dataset.vi];
-    if (a === 'back') { ed = null; renderProducts(); window.scrollTo(0, 0); }
-    else if (a === 'addvar') { ed.variants.push({ id: uid('v'), name: '', color_id: '', photos: [] }); renderVars(); setTimeout(() => { const l = $('#peVars').lastElementChild; l && l.querySelector('input').focus(); }, 30); }
-    else if (a === 'delvar') { ed.variants.splice(+card.dataset.vi, 1); renderVars(); }
-    else if (a === 'delph') { v.photos.splice(+b.dataset.j, 1); (v.cuts || []).splice(+b.dataset.j, 1); renderVars(); }
-    else if (a === 'cut') openCutter(v, +b.dataset.j);
-    else if (a === 'ai') {
-      if ((ed.shape_id || '').trim() && ed.shape_id !== ed.shape_src && !aiArm) {
-        aiArm = true; b.textContent = 'Ketuk lagi: deskripsi tulisanmu akan diganti'; setTimeout(() => { aiArm = false; b.textContent = 'Isi otomatis dari foto master (AI)'; }, 4000); return;
-      }
-      aiArm = false; await describeProduct(b);
+    if (a === 'back') {
+      if (busy > 0) { toast('Tunggu sebentar, AI masih merapikan foto'); return; }
+      if (!(ed.name || '').trim()) { ed.name = 'Produk tanpa nama'; }
+      clearTimeout(saveT); ed.updated = Date.now(); await prodPut(ed); ed = null; renderProducts(); window.scrollTo(0, 0);
     }
-    else if (a === 'save') {
-      ed.name = (ed.name || '').trim();
-      if (!ed.name) { toast('Isi nama produk dulu'); return; }
-      ed.variants = ed.variants.filter((x) => (x.name || '').trim() || x.photos.length);
-      if (!ed.variants.length) ed.variants = [{ id: uid('v'), name: '', color_id: '', photos: [] }];
-      ed.variants.forEach((x, i) => { x.name = (x.name || '').trim() || 'Warna ' + (i + 1); });
-      ed.updated = Date.now();
-      try { await prodPut(ed); toast('Produk tersimpan'); ed = null; renderProducts(); window.scrollTo(0, 0); }
-      catch (err) { toast('Gagal menyimpan: ' + err.message); }
+    else if (a === 'addvar') { ed.variants.push(newVar()); renderVars(); autosave(); setTimeout(() => { const l = $('#peVars').lastElementChild; l && l.querySelector('input').focus(); }, 30); }
+    else if (a === 'delvar') { ed.variants.splice(+card.dataset.vi, 1); renderVars(); autosave(); }
+    else if (a === 'fix') {
+      if (!slotImg(v.slots.depan)) { toast('Isi minimal foto Depan dulu'); return; }
+      if (MAIN_SIDES.some((k) => v.slots[k] && v.slots[k].busy)) { toast('Tunggu AI selesai merapikan foto'); return; }
+      const miss = MAIN_SIDES.filter((k) => !slotImg(v.slots[k]));
+      if (miss.length && !b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Ketuk lagi: ' + miss.map(sideName).join(', ') + ' belum ada'; setTimeout(() => { delete b.dataset.arm; b.textContent = 'Tandai Fix'; }, 4000); return; }
+      v.name = (v.name || '').trim() || 'Warna ' + (+card.dataset.vi + 1);
+      v.fixed = true; v.fixedAt = Date.now(); renderVars(); autosave(); toast('Varian ' + v.name + ' Fix, siap dipakai semua menu');
+    }
+    else if (a === 'unfix') { v.fixed = false; renderVars(); autosave(); }
+    else if (a === 'ai') {
+      if ((ed.shape_id || '').trim() && ed.shape_id !== ed.shape_src && !b.dataset.arm) {
+        b.dataset.arm = 1; b.textContent = 'Ketuk lagi: deskripsi tulisanmu akan diganti'; setTimeout(() => { delete b.dataset.arm; b.textContent = 'Isi otomatis dari foto master (AI)'; }, 4000); return;
+      }
+      delete b.dataset.arm; await describeProduct(b);
     }
     else if (a === 'del') {
-      if (!delProdArm) { delProdArm = true; b.textContent = 'Ketuk lagi untuk hapus'; setTimeout(() => { delProdArm = false; b.textContent = 'Hapus produk'; }, 3000); return; }
-      delProdArm = false; await prodDel(ed.id); ed = null; toast('Produk dihapus'); renderProducts();
+      if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Ketuk lagi untuk hapus'; setTimeout(() => { delete b.dataset.arm; b.textContent = 'Hapus produk'; }, 3000); return; }
+      clearTimeout(saveT); await prodDel(ed.id); ed = null; toast('Produk dihapus'); renderProducts();
     }
   });
-  /* Editor potongan: atur kepekaan sampai background hilang tapi produk utuh. */
-  function openCutter(v, j) {
+  /* Editor potongan (untuk menu Tempel produk asli): atur kepekaan sampai background hilang tapi produk utuh. */
+  function openCutter(sl) {
     const m = document.createElement('div'); m.className = 'viewer cutter';
     m.innerHTML = `<div class="viewer-in"><div class="checker"><img alt="Hasil potongan"></div><small class="cmsg">Memotong…</small>
-      <label>Kepekaan (naikkan kalau background masih tersisa, turunkan kalau produk ikut terpotong)<input type="range" min="8" max="120" value="${(v.cutTol || {})[j] || 42}"></label>
+      <label>Kepekaan (naikkan kalau background masih tersisa, turunkan kalau produk ikut terpotong)<input type="range" min="8" max="120" value="${sl.cutTol || 42}"></label>
       <label class="row"><input type="checkbox" checked> Hapus juga background di celah tali</label>
-      <div class="viewer-actions"><button class="btn" type="button" data-c="save">Simpan potongan</button>${(v.cuts || [])[j] ? '<button class="btn ghost" type="button" data-c="del">Hapus potongan</button>' : ''}<button class="btn ghost" type="button" data-c="close">Batal</button></div></div>`;
+      <div class="viewer-actions"><button class="btn" type="button" data-c="save">Simpan potongan</button>${sl.cut ? '<button class="btn ghost" type="button" data-c="del">Hapus potongan</button>' : ''}<button class="btn ghost" type="button" data-c="close">Batal</button></div></div>`;
     document.body.appendChild(m);
     const img = m.querySelector('img'), rng = m.querySelector('input[type=range]'), holes = m.querySelector('input[type=checkbox]'), msg = m.querySelector('.cmsg');
     let res = null, url = null, tm = null, seq = 0;
     const run = async () => {
       const my = ++seq; msg.textContent = 'Memotong…';
       try {
-        const r = await cutout(v.photos[j], { tol: +rng.value, holes: holes.checked });
+        const r = await cutout(slotImg(sl), { tol: +rng.value, holes: holes.checked });
         if (my !== seq) return;
         res = r; if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(r); img.src = url;
         msg.textContent = 'Kotak-kotak = transparan. Pastikan seluruh produk utuh dan background hilang.';
@@ -761,20 +882,19 @@
       const b = e.target.closest('[data-c]'); if (!b) return;
       if (b.dataset.c === 'save') {
         if (!res) { toast('Potongan belum jadi'); return; }
-        v.cuts = v.cuts || []; v.cuts[j] = res; v.cutTol = v.cutTol || {}; v.cutTol[j] = +rng.value;
-        toast('Potongan tersimpan. Jangan lupa Simpan produk'); renderVars();
-      } else if (b.dataset.c === 'del') { v.cuts[j] = null; renderVars(); }
+        sl.cut = res; sl.cutTol = +rng.value; toast('Potongan tersimpan'); renderVars(); autosave();
+      } else if (b.dataset.c === 'del') { sl.cut = null; renderVars(); autosave(); }
       close();
     });
     run();
   }
-
-  // Satu kali baca foto: semua foto varian pertama (berbagai sisi) + 1 foto tiap varian lain untuk warnanya.
+  // Satu kali baca foto: foto varian pertama (berbagai sisi) + 1 foto tiap varian lain untuk warnanya.
   async function describeProduct(btn) {
-    const withPh = ed.variants.filter((v) => v.photos.length);
-    if (!withPh.length) { toast('Tambahkan foto master dulu'); return; }
+    const withPh = ed.variants.filter((v) => finals(v).length);
+    if (!withPh.length) { toast('Ambil foto master dulu'); return; }
     const main = withPh[0], others = withPh.slice(1, 5);
-    const imgs = main.photos.concat(others.map((v) => v.photos[0]));
+    const mainF = finals(main).slice(0, 4);
+    const imgs = mainF.map((f) => f.blob).concat(others.map((v) => finals(v)[0].blob));
     const msg = $('#peMsg'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> AI sedang membaca foto…';
     const nm = (v, i) => (v.name || '').trim() || 'Warna ' + (i + 1);
     try {
@@ -782,11 +902,11 @@
       const r = await AI.run('vision', {
         json: true, temperature: 0.2, images,
         prompt: 'You are a footwear product photographer writing a master product description that an image model will use to redraw this exact product faithfully. ' +
-          'Images 1-' + main.photos.length + ' show the SAME product in colourway "' + nm(main, 0) + '" from different sides. ' +
-          others.map((v, i) => 'Image ' + (main.photos.length + i + 1) + ' shows the same product model in colourway "' + nm(v, i + 1) + '". ').join('') +
+          'Images 1-' + mainF.length + ' show the SAME product in colourway "' + nm(main, 0) + '" from these sides: ' + mainF.map((f) => f.side).join(', ') + '. ' +
+          others.map((v, i) => 'Image ' + (mainF.length + i + 1) + ' shows the same product model in colourway "' + nm(v, i + 1) + '". ').join('') +
           'The shape is identical across colourways; only colours may differ. ' + (ed.type ? 'Seller says the product type is: ' + ed.type + '. ' : '') + (ed.notes ? 'Seller notes: ' + ed.notes + '. ' : '') +
           'Answer JSON: {"type":"jenis produk singkat dalam Bahasa Indonesia","shape_id":"3-4 kalimat Bahasa Indonesia: bentuk keseluruhan, jumlah & posisi tali, logo (bentuk & letak persis), bentuk & ketebalan sol, pola sol bawah, bahan & tekstur, jahitan. JANGAN sebut warna","shape_en":"the same in precise English, no colours","variants":[{"colorway":"name as given","color_id":"warna tiap bagian (tali, sol atas, sol samping, sol bawah, logo) dalam Bahasa Indonesia","color_en":"same in English"}]}'
-      }, (m, cls) => { if (cls !== 'ok') msg.textContent = m; });
+      }, (m2, cls) => { if (cls !== 'ok') msg.textContent = m2; });
       const d = r.data || {};
       if (!d.shape_id) throw new Error('AI tidak mengirim deskripsi');
       ed.shape_id = ed.shape_src = String(d.shape_id).trim(); ed.shape_en = String(d.shape_en || '').trim();
@@ -797,27 +917,28 @@
         v.color_id = v.color_src = String(x.color_id).trim(); v.color_en = String(x.color_en || '').trim();
       });
       $('#prodEdit').querySelectorAll('[data-k]').forEach((el) => { el.value = ed[el.dataset.k] || ''; });
-      renderVars();
-      msg.textContent = 'Deskripsi terisi oleh ' + r.provider + '. Periksa & perbaiki kalau ada yang kurang tepat, lalu Simpan.';
+      renderVars(); autosave();
+      msg.textContent = 'Deskripsi terisi oleh ' + r.provider + '. Periksa & perbaiki kalau ada yang kurang tepat.';
     } catch (err) { msg.textContent = 'Gagal membaca foto: ' + err.message; }
     btn.disabled = false; btn.textContent = 'Isi otomatis dari foto master (AI)';
   }
 
-  /* Pilih produk dari katalog di formulir workflow */
+  /* Pilih foto master (varian yang sudah Fix) di formulir workflow */
   let catalogSel = null;
   const LAST_PROD = 'kd_lastprod';
   async function bindCatalogPicker(showPhoto) {
     catalogSel = null;
     const sel = $('#f_catalog'); if (!sel) return;
     const list = await prodAll();
-    const usable = list.filter((p) => (p.variants || []).some((v) => v.photos && v.photos.length));
+    list.forEach((p) => (p.variants || []).forEach(migrate));
+    const usable = list.filter((p) => (p.variants || []).some((v) => v.fixed && finals(v).length));
     const box = sel.closest('.pick');
     if (!usable.length) {
-      box.innerHTML = '<small class="muted">Tip: simpan produkmu di tab <a href="#products" data-go="products">Produk</a> supaya tidak perlu unggah & foto ulang setiap kali.</small>';
+      box.innerHTML = '<small class="muted">' + (list.length ? 'Belum ada varian yang ditandai Fix di <a href="#products" data-go="products">Foto produk master</a>. Tandai Fix dulu supaya bisa dipilih di sini.' : 'Tip: buat <a href="#products" data-go="products">Foto produk master</a> dulu supaya tidak perlu unggah & foto ulang setiap kali.') + '</small>';
       return;
     }
     sel.innerHTML = '<option value="">Unggah foto produk baru</option>' + usable.map((p) => `<optgroup label="${esc(p.name)}">` +
-      p.variants.filter((v) => v.photos.length).map((v) => `<option value="${esc(p.id + '|' + v.id)}">${esc(p.name + ' · ' + v.name)}</option>`).join('') + '</optgroup>').join('');
+      p.variants.filter((v) => v.fixed && finals(v).length).map((v) => `<option value="${esc(p.id + '|' + v.id)}">${esc(p.name + ' · ' + v.name)}</option>`).join('') + '</optgroup>').join('');
     const drop = $('#f_photo') && $('#f_photo').closest('.drop');
     const apply = async () => {
       const [pid, vid] = sel.value.split('|');
@@ -827,10 +948,11 @@
         catalogSel = null; photoStore.photo = []; if (drop) drop.classList.remove('from-cat');
         hint.textContent = ''; showPhoto(); updateEstimate(); return;
       }
-      photoStore.photo = await Promise.all(v.photos.map(async (b) => ({ blob: b, dataUrl: await blobToDataURL(b) })));
-      catalogSel = { pid, vid, name: p.name, variant: v.name, info: catalogInfo(p, v), cuts: v.photos.map((_, i) => (v.cuts || [])[i] || null) };
+      const all = finals(v), use = all.slice(0, 4);
+      photoStore.photo = await Promise.all(use.map(async (f) => ({ blob: f.blob, dataUrl: await blobToDataURL(f.blob), side: f.side })));
+      catalogSel = { pid, vid, name: p.name, variant: v.name, info: catalogInfo(p, v), all, cuts: use.map((f) => f.cut) };
       if (drop) drop.classList.add('from-cat');
-      hint.textContent = v.photos.length + ' foto master dipakai. ' + (catalogSel.info ? 'Deskripsi terkunci ikut dikirim, foto tidak dianalisis ulang.' : 'Deskripsi produk belum diisi, jadi foto akan dianalisis dulu. Isi deskripsinya di tab Produk supaya lebih konsisten.');
+      hint.textContent = 'Foto master Fix dipakai: ' + use.map((f) => sideName(f.side)).join(', ') + '. ' + (catalogSel.info ? 'Deskripsi terkunci ikut dikirim, foto tidak dianalisis ulang.' : 'Deskripsi produk belum diisi, jadi foto akan dianalisis dulu.');
       try { localStorage.setItem(LAST_PROD, sel.value); } catch (e) {}
       showPhoto(); updateEstimate();
     };
@@ -1151,7 +1273,7 @@
     // Katalog produk selalu ikut (foto master penting & ukurannya kecil).
     const products = [];
     for (const p of await prodAll()) {
-      products.push(Object.assign({}, p, { variants: await Promise.all((p.variants || []).map(async (v) => Object.assign({}, v, { photos: await Promise.all((v.photos || []).map(blobToDataURL)), cuts: await Promise.all((v.cuts || []).map((c) => (c ? blobToDataURL(c) : null))) }))) }));
+      products.push(Object.assign({}, p, { variants: await Promise.all((p.variants || []).map((v) => slotsConv(migrate(Object.assign({}, v, { slots: Object.assign({}, v.slots) })), blobToDataURL))) }));
     }
     const data = { app: 'kang-design', version: 2, created: Date.now(), withKeys: !!st.keys, localStorage: ls, items, products };
     const d = new Date(); const pad = (n) => String(n).padStart(2, '0');
@@ -1222,7 +1344,13 @@
           let np = 0;
           for (const p of data.products || []) {
             const variants = [];
-            for (const v of p.variants || []) variants.push(Object.assign({}, v, { photos: await Promise.all((v.photos || []).map(async (d) => (await fetch(d)).blob())), cuts: await Promise.all((v.cuts || []).map(async (d) => (d ? (await fetch(d)).blob() : null))) }));
+            const toBlob = async (d) => (await fetch(d)).blob();
+            for (const v of p.variants || []) {
+              const x = Object.assign({}, v);
+              // backup versi 17 masih berupa daftar foto
+              if (x.photos) { x.photos = await Promise.all(x.photos.map(toBlob)); x.cuts = await Promise.all((x.cuts || []).map((d) => (d ? toBlob(d) : null))); }
+              variants.push(await slotsConv(migrate(x), toBlob));
+            }
             await prodPut(Object.assign({}, p, { variants })); np++;
           }
           $('#bkMsg').textContent = 'Berhasil dipulihkan (' + np + ' produk, ' + n + ' hasil ditambahkan). App dimuat ulang…';
