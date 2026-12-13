@@ -55,6 +55,7 @@
     studio: `<svg viewBox="0 0 300 130" preserveAspectRatio="xMidYMid slice"><rect width="300" height="130" fill="#ffc72c"/><path d="M0 92 Q150 70 300 92 V130 H0z" fill="#fff8e1"/><ellipse cx="150" cy="104" rx="60" ry="8" fill="#0002"/>${sandal(132, 62, -14, '#fff', '#e84828')}${sandal(170, 64, 10, '#fff', '#e84828')}<rect x="236" y="18" width="40" height="28" rx="6" fill="#181614"/><circle cx="256" cy="32" r="8" fill="#ffc72c" stroke="#fff" stroke-width="3"/></svg>`,
     ref: `<svg viewBox="0 0 300 130" preserveAspectRatio="xMidYMid slice"><rect width="300" height="130" fill="#ffc72c"/><rect x="22" y="20" width="92" height="92" rx="10" fill="#7fd1d8" stroke="#181614" stroke-width="3"/><path d="M22 84 Q68 66 114 84 V102 a10 10 0 0 1-10 10 H32 a10 10 0 0 1-10-10z" fill="#f2d49b"/><circle cx="92" cy="40" r="10" fill="#fff4"/><path d="M128 66 h34 m-10 -10 l10 10 l-10 10" stroke="#181614" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/><rect x="176" y="20" width="102" height="92" rx="10" fill="#7fd1d8" stroke="#181614" stroke-width="3"/><path d="M176 84 Q227 66 278 84 V102 a10 10 0 0 1-10 10 H186 a10 10 0 0 1-10-10z" fill="#f2d49b"/>${sandal(227, 66, 18, '#fff', '#e84828')}</svg>`,
     carousel: `<svg viewBox="0 0 300 130" preserveAspectRatio="xMidYMid slice"><rect width="300" height="130" fill="#ffc72c"/><rect x="14" y="22" width="78" height="96" rx="10" fill="#fff8e1" stroke="#181614" stroke-width="3"/><rect x="111" y="14" width="78" height="104" rx="10" fill="#181614"/><rect x="208" y="22" width="78" height="96" rx="10" fill="#fff8e1" stroke="#181614" stroke-width="3"/><rect x="122" y="26" width="56" height="8" rx="4" fill="#ffc72c"/><rect x="122" y="40" width="40" height="6" rx="3" fill="#fff8"/>${sandal(150, 84, 20, '#fff', '#e84828')}<rect x="24" y="34" width="44" height="7" rx="3" fill="#181614"/><rect x="218" y="34" width="50" height="7" rx="3" fill="#181614"/>${sandal(52, 86, -12, '#fff', '#181614')}${sandal(248, 86, 14, '#e84828', '#181614')}</svg>`,
+    paste: `<svg viewBox="0 0 300 130" preserveAspectRatio="xMidYMid slice"><rect width="300" height="130" fill="#ffc72c"/><rect x="150" y="16" width="128" height="100" rx="10" fill="#7fd1d8" stroke="#181614" stroke-width="3"/><path d="M150 86 Q214 70 278 86 V106 a10 10 0 0 1-10 10 H160 a10 10 0 0 1-10-10z" fill="#c99a5b"/><ellipse cx="214" cy="96" rx="34" ry="6" fill="#0003"/><rect x="40" y="18" width="70" height="96" rx="10" fill="none" stroke="#181614" stroke-width="3" stroke-dasharray="7 6"/>${sandal(75, 66, -10, '#fff', '#e84828')}<path d="M118 66 h22 m-8 -8 l8 8 l-8 8" stroke="#181614" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>${sandal(214, 62, 12, '#fff', '#e84828')}</svg>`,
     video: `<svg viewBox="0 0 300 130" preserveAspectRatio="xMidYMid slice"><rect width="300" height="130" fill="#ffc72c"/><rect x="98" y="8" width="104" height="114" rx="14" fill="#181614"/><rect x="106" y="16" width="88" height="98" rx="8" fill="#e84828"/>${sandal(150, 62, -22, '#fff', '#181614')}<circle cx="150" cy="98" r="0" /><path d="M40 50 l18 14 -18 14z" fill="#181614"/><rect x="226" y="40" width="50" height="8" rx="4" fill="#181614"/><rect x="226" y="56" width="36" height="8" rx="4" fill="#181614"/><rect x="226" y="72" width="44" height="8" rx="4" fill="#181614"/></svg>`
   };
 
@@ -83,6 +84,73 @@
     const dataUrl = c.toDataURL('image/jpeg', 0.86);
     const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.86));
     return { blob, dataUrl };
+  }
+
+  /* ---------- Potong background foto produk (di HP, gratis, tanpa AI) ----------
+     Cara kerja: warna latar diambil dari tepi foto, lalu diisi dari tepi ke dalam (flood fill)
+     selama warnanya mirip latar. Paling bagus untuk foto dengan background polos & kontras.
+     Foto PNG yang sudah transparan (mis. dari "Salin Subjek" iPhone) langsung dipakai. */
+  async function cutout(blob, opt) {
+    opt = Object.assign({ tol: 42, holes: true }, opt || {});
+    const bmp = await createImageBitmap(blob);
+    const k = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
+    const W = Math.round(bmp.width * k), H = Math.round(bmp.height * k);
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(bmp, 0, 0, W, H);
+    const img = g.getImageData(0, 0, W, H), d = img.data, N = W * H;
+    let transparent = 0;
+    for (let i = 3; i < d.length; i += 40) if (d[i] < 250) transparent++;
+    const alpha = new Uint8ClampedArray(N);
+    if (transparent > N / 400) { for (let i = 0; i < N; i++) alpha[i] = d[i * 4 + 3]; }
+    else {
+      // warna latar = median piksel tepi
+      const edge = [];
+      for (let x = 0; x < W; x += 2) edge.push(x, x + (H - 1) * W);
+      for (let y = 0; y < H; y += 2) edge.push(y * W, y * W + W - 1);
+      const med = (o) => { const a = edge.map((p) => d[p * 4 + o]).sort((m, n) => m - n); return a[a.length >> 1]; };
+      const bg = [med(0), med(1), med(2)];
+      const dist = (p) => { const r = d[p * 4] - bg[0], gg = d[p * 4 + 1] - bg[1], b = d[p * 4 + 2] - bg[2]; return Math.sqrt(r * r * 0.3 + gg * gg * 0.59 + b * b * 0.11) * 1.7; };
+      const step = (p, q) => Math.abs(d[p * 4] - d[q * 4]) + Math.abs(d[p * 4 + 1] - d[q * 4 + 1]) + Math.abs(d[p * 4 + 2] - d[q * 4 + 2]);
+      const isBg = new Uint8Array(N), stack = [];
+      // Latar boleh bergradasi pelan (bayangan lembut): lanjut selama dekat warna latar, atau naik sedikit demi sedikit.
+      const ok = (p, from) => dist(p) < opt.tol || (from >= 0 && dist(p) < opt.tol * 1.8 && step(p, from) < opt.tol * 0.35);
+      edge.concat(Array.from({ length: W }, (_, x) => x)).forEach((p) => { if (!isBg[p] && ok(p, -1)) { isBg[p] = 1; stack.push(p); } });
+      while (stack.length) {
+        const p = stack.pop(), x = p % W;
+        const nb = [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, p - W, p + W];
+        for (const q of nb) if (q >= 0 && q < N && !isBg[q] && ok(q, p)) { isBg[q] = 1; stack.push(q); }
+      }
+      // Celah tertutup (mis. di antara tali) yang warnanya sama persis dengan latar ikut dihapus.
+      if (opt.holes) for (let p = 0; p < N; p++) if (!isBg[p] && dist(p) < opt.tol * 0.55) isBg[p] = 1;
+      // Bersihkan bintik & serpihan latar (opening 2 px), lalu kikis 1 px supaya tidak ada pinggiran warna latar.
+      let m = new Uint8Array(N); for (let p = 0; p < N; p++) m[p] = isBg[p] ? 0 : 1;
+      const morph = (src, r, grow) => {
+        const t = new Uint8Array(N), o = new Uint8Array(N);
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let v = grow ? 0 : 1; for (let k2 = -r; k2 <= r; k2++) { const xx = x + k2; const q = xx < 0 || xx >= W ? 0 : src[y * W + xx]; if (grow ? q : !q) { v = grow ? 1 : 0; break; } } t[y * W + x] = v; }
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let v = grow ? 0 : 1; for (let k2 = -r; k2 <= r; k2++) { const yy = y + k2; const q = yy < 0 || yy >= H ? 0 : t[yy * W + x]; if (grow ? q : !q) { v = grow ? 1 : 0; break; } } o[y * W + x] = v; }
+        return o;
+      };
+      m = morph(morph(m, 2, false), 2, true);
+      m = morph(m, 1, false);
+      for (let p = 0; p < N; p++) alpha[p] = m[p] ? 255 : 0;
+      // Haluskan tepi 1 piksel supaya tidak bergerigi.
+      const a2 = alpha.slice();
+      for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+        const p = y * W + x;
+        a2[p] = (alpha[p] * 4 + alpha[p - 1] + alpha[p + 1] + alpha[p - W] + alpha[p + W]) / 8;
+      }
+      alpha.set(a2);
+    }
+    // Potong ke kotak produk saja.
+    let x0 = W, y0 = H, x1 = -1, y1 = -1;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (alpha[y * W + x] > 40) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < 0 || (x1 - x0) * (y1 - y0) < N * 0.01) throw new Error('produk tidak terdeteksi. Pakai foto dengan background polos yang warnanya beda dari produk, atau turunkan kepekaan');
+    for (let p = 0; p < N; p++) d[p * 4 + 3] = alpha[p];
+    g.putImageData(img, 0, 0);
+    const o = document.createElement('canvas'); o.width = x1 - x0 + 1; o.height = y1 - y0 + 1;
+    o.getContext('2d').drawImage(c, x0, y0, o.width, o.height, 0, 0, o.width, o.height);
+    return new Promise((r) => o.toBlob(r, 'image/png'));
   }
 
   /* ---------- Formulir workflow ---------- */
@@ -299,7 +367,7 @@
         setTimeout(() => out.querySelector('.plan').scrollIntoView({ block: 'start', behavior: 'smooth' }), 50);
       } else {
         await current.run(v, ctx);
-        ctx.log('Selesai! Hasil juga tersimpan di tab Hasil.', 'ok step');
+        ctx.log(current.doneMsg || 'Selesai! Hasil juga tersimpan di tab Hasil.', 'ok step');
         toast('Selesai');
       }
     } catch (err) {
@@ -401,6 +469,8 @@
         };
         out.appendChild(el);
       },
+      // Tempel produk asli: latar dari AI + potongan foto produk asli, diatur di HP lalu disimpan.
+      async addComposer(bgBlob, cuts, title, meta, size) { out.appendChild(await composer(bgBlob, cuts, title, meta, size, wf)); },
       board(plan, scenes) {
         const el = document.createElement('div'); el.className = 'copybox';
         el.innerHTML = `<h4>Storyboard: ${esc(plan.title || '')}</h4><div class="board">` + scenes.map((s, i) =>
@@ -408,6 +478,64 @@
         out.appendChild(el);
       }
     };
+  }
+
+  /* ---------- Penyusun foto: tempel potongan produk asli di atas latar AI ---------- */
+  async function composer(bgBlob, cuts, title, meta, size, wf) {
+    const [W, H] = size;
+    const bg = await createImageBitmap(bgBlob);
+    const prods = await Promise.all(cuts.map((b) => createImageBitmap(b)));
+    // Ukuran awal: produk selebar ±55% tapi tingginya tidak lebih dari ±55% gambar.
+    const fit = (p) => Math.round(Math.min(55, 55 * (H / W) * (p.width / p.height)));
+    const st = { i: 0, scale: fit(prods[0]), x: 50, y: 82, shadow: 55, light: 100, flip: false };
+    const el = document.createElement('div'); el.className = 'res comp';
+    el.innerHTML = `<canvas></canvas><div class="comp-ctl">
+      <label>Ukuran produk<input type="range" data-s="scale" min="15" max="100"></label>
+      <label>Geser kiri–kanan<input type="range" data-s="x" min="0" max="100"></label>
+      <label>Geser atas–bawah<input type="range" data-s="y" min="20" max="100"></label>
+      <label>Bayangan<input type="range" data-s="shadow" min="0" max="100"></label>
+      <label>Kecerahan produk<input type="range" data-s="light" min="70" max="130"></label>
+      <div class="comp-acts">${prods.length > 1 ? '<button type="button" class="btn ghost" data-a="side">Ganti sisi produk (1/' + prods.length + ')</button>' : ''}<button type="button" class="btn ghost" data-a="flip">Balik arah</button></div>
+      <div class="comp-acts"><button type="button" class="btn sun" data-a="save">Simpan foto ini</button></div></div>
+      <div class="meta"><span></span></div>`;
+    el.querySelector('.meta span').textContent = 'Latar: ' + ((meta && meta.provider) || '') + ' · produk: foto asli';
+    const cv = el.querySelector('canvas'); cv.width = W; cv.height = H;
+    const draw = (c) => {
+      const g = c.getContext('2d'); const k = c.width / W;
+      g.clearRect(0, 0, c.width, c.height);
+      drawCover(g, bg, c.width, c.height);
+      const p = prods[st.i]; const pw = c.width * st.scale / 100, ph = pw * p.height / p.width;
+      const cx = c.width * st.x / 100, by = c.height * st.y / 100, x = cx - pw / 2, y = by - ph;
+      if (st.shadow) {
+        // bayangan kontak (elips lembut di bawah produk) + bayangan jatuh tipis
+        g.save(); g.filter = 'blur(' + Math.max(2, pw * 0.04) + 'px)'; g.fillStyle = 'rgba(0,0,0,' + (st.shadow / 100 * 0.55) + ')';
+        g.beginPath(); g.ellipse(cx, by - ph * 0.02, pw * 0.46, Math.max(3, ph * 0.06), 0, 0, Math.PI * 2); g.fill(); g.restore();
+      }
+      g.save();
+      if (st.shadow) { g.shadowColor = 'rgba(0,0,0,' + (st.shadow / 100 * 0.35) + ')'; g.shadowBlur = 24 * k; g.shadowOffsetX = 6 * k; g.shadowOffsetY = 10 * k; }
+      if (st.light !== 100) g.filter = 'brightness(' + st.light / 100 + ')';
+      if (st.flip) { g.translate(cx * 2, 0); g.scale(-1, 1); }
+      g.drawImage(p, x, y, pw, ph);
+      g.restore();
+    };
+    let last = null;
+    const changed = () => { const sb = el.querySelector('[data-a=share]'); if (sb) { sb.dataset.a = 'save'; sb.textContent = 'Simpan foto ini'; } draw(cv); };
+    el.querySelectorAll('[data-s]').forEach((r) => { r.value = st[r.dataset.s]; r.oninput = () => { st[r.dataset.s] = +r.value; changed(); }; });
+    el.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-a]'); if (!b) return;
+      if (b.dataset.a === 'side') { st.i = (st.i + 1) % prods.length; b.textContent = 'Ganti sisi produk (' + (st.i + 1) + '/' + prods.length + ')'; changed(); }
+      else if (b.dataset.a === 'flip') { st.flip = !st.flip; changed(); }
+      else if (b.dataset.a === 'save') {
+        const c = document.createElement('canvas'); c.width = W; c.height = H; draw(c);
+        const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.93));
+        await dbPut({ kind: 'image', blob, title, wf: wf.id });
+        // iPhone hanya mau membuka lembar Bagikan langsung dari ketukan, jadi bagikan di ketukan berikutnya.
+        last = blob; b.dataset.a = 'share'; b.textContent = 'Tersimpan ✓ · Simpan ke Foto / Bagikan'; toast('Tersimpan di tab Hasil');
+      }
+      else if (b.dataset.a === 'share') shareBlob(last, title);
+    });
+    draw(cv);
+    return el;
   }
 
   /* ---------- Simpan / bagikan ---------- */
@@ -535,7 +663,7 @@
     edNew = !p;
     ed = p ? JSON.parse(JSON.stringify(Object.assign({}, p, { variants: [] }))) : { id: uid('p'), name: '', type: '', shape_id: '', shape_en: '', shape_src: '', notes: '', created: Date.now() };
     // Blob tidak ikut JSON, jadi varian disalin manual.
-    ed.variants = p ? p.variants.map((v) => Object.assign({}, v, { photos: (v.photos || []).slice() })) : [{ id: uid('v'), name: '', color_id: '', photos: [] }];
+    ed.variants = p ? p.variants.map((v) => Object.assign({}, v, { photos: (v.photos || []).slice(), cuts: (v.cuts || []).slice() })) : [{ id: uid('v'), name: '', color_id: '', photos: [] }];
     $('#prodListWrap').hidden = true;
     const box = $('#prodEdit'); box.hidden = false;
     box.innerHTML = `<button class="back" type="button" data-pe="back">‹ Katalog produk</button><h2>${edNew ? 'Produk baru' : 'Edit produk'}</h2>
@@ -543,6 +671,7 @@
       <label>Jenis produk<input data-k="type" placeholder="contoh: sandal slide anak"></label></div>
       <h3>Varian warna</h3>
       <p class="muted">Tiap warna punya foto master sendiri, maks 4 foto (depan, samping, atas, sol). Foto terbaik: background polos, cahaya terang, produk utuh terlihat, tidak buram.</p>
+      <p class="muted">Ketuk ✂ di foto untuk memotong background-nya. Potongan ini dipakai workflow <b>Tempel produk asli</b> (bentuk produk 100% foto aslimu).</p>
       <div id="peVars" class="vars"></div>
       <button class="btn ghost" type="button" data-pe="addvar">+ Tambah varian warna</button>
       <h3>Deskripsi terkunci</h3>
@@ -561,7 +690,7 @@
     const wrap = $('#peVars');
     wrap.innerHTML = ed.variants.map((v, i) => `<div class="var" data-vi="${i}"><div class="var-h"><input data-vk="name" placeholder="Nama warna, contoh: Hitam">` +
       (ed.variants.length > 1 ? `<button class="btn ghost" type="button" data-pe="delvar">Hapus</button>` : '') + `</div>` +
-      `<div class="thumbs">${v.photos.map((b, j) => `<span class="th"><img src="${objUrl(b)}" alt="Foto ${j + 1}"><button type="button" data-pe="delph" data-j="${j}" aria-label="Hapus foto ${j + 1}">×</button></span>`).join('')}` +
+      `<div class="thumbs">${v.photos.map((b, j) => `<span class="th"><img src="${objUrl((v.cuts || [])[j] || b)}" alt="Foto ${j + 1}" class="${(v.cuts || [])[j] ? 'cut' : ''}"><button type="button" data-pe="delph" data-j="${j}" aria-label="Hapus foto ${j + 1}">×</button><button type="button" class="cutb${(v.cuts || [])[j] ? ' on' : ''}" data-pe="cut" data-j="${j}" aria-label="Potong background foto ${j + 1}">✂</button></span>`).join('')}` +
       (v.photos.length < 4 ? `<label class="addph">+ Foto<input type="file" accept="image/*" multiple hidden data-pe="addph"></label>` : '') + `</div>` +
       `<label>Warna & detail varian ini<textarea data-vk="color_id" rows="2" placeholder="contoh: tali hitam doff, sol atas hitam, sol bawah abu tua, logo putih"></textarea></label></div>`).join('');
     wrap.querySelectorAll('[data-vi]').forEach((card) => {
@@ -584,7 +713,8 @@
     if (a === 'back') { ed = null; renderProducts(); window.scrollTo(0, 0); }
     else if (a === 'addvar') { ed.variants.push({ id: uid('v'), name: '', color_id: '', photos: [] }); renderVars(); setTimeout(() => { const l = $('#peVars').lastElementChild; l && l.querySelector('input').focus(); }, 30); }
     else if (a === 'delvar') { ed.variants.splice(+card.dataset.vi, 1); renderVars(); }
-    else if (a === 'delph') { v.photos.splice(+b.dataset.j, 1); renderVars(); }
+    else if (a === 'delph') { v.photos.splice(+b.dataset.j, 1); (v.cuts || []).splice(+b.dataset.j, 1); renderVars(); }
+    else if (a === 'cut') openCutter(v, +b.dataset.j);
     else if (a === 'ai') {
       if ((ed.shape_id || '').trim() && ed.shape_id !== ed.shape_src && !aiArm) {
         aiArm = true; b.textContent = 'Ketuk lagi: deskripsi tulisanmu akan diganti'; setTimeout(() => { aiArm = false; b.textContent = 'Isi otomatis dari foto master (AI)'; }, 4000); return;
@@ -606,6 +736,39 @@
       delProdArm = false; await prodDel(ed.id); ed = null; toast('Produk dihapus'); renderProducts();
     }
   });
+  /* Editor potongan: atur kepekaan sampai background hilang tapi produk utuh. */
+  function openCutter(v, j) {
+    const m = document.createElement('div'); m.className = 'viewer cutter';
+    m.innerHTML = `<div class="viewer-in"><div class="checker"><img alt="Hasil potongan"></div><small class="cmsg">Memotong…</small>
+      <label>Kepekaan (naikkan kalau background masih tersisa, turunkan kalau produk ikut terpotong)<input type="range" min="8" max="120" value="${(v.cutTol || {})[j] || 42}"></label>
+      <label class="row"><input type="checkbox" checked> Hapus juga background di celah tali</label>
+      <div class="viewer-actions"><button class="btn" type="button" data-c="save">Simpan potongan</button>${(v.cuts || [])[j] ? '<button class="btn ghost" type="button" data-c="del">Hapus potongan</button>' : ''}<button class="btn ghost" type="button" data-c="close">Batal</button></div></div>`;
+    document.body.appendChild(m);
+    const img = m.querySelector('img'), rng = m.querySelector('input[type=range]'), holes = m.querySelector('input[type=checkbox]'), msg = m.querySelector('.cmsg');
+    let res = null, url = null, tm = null, seq = 0;
+    const run = async () => {
+      const my = ++seq; msg.textContent = 'Memotong…';
+      try {
+        const r = await cutout(v.photos[j], { tol: +rng.value, holes: holes.checked });
+        if (my !== seq) return;
+        res = r; if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(r); img.src = url;
+        msg.textContent = 'Kotak-kotak = transparan. Pastikan seluruh produk utuh dan background hilang.';
+      } catch (e) { if (my === seq) { res = null; img.removeAttribute('src'); msg.textContent = 'Belum berhasil: ' + e.message; } }
+    };
+    rng.oninput = holes.onchange = () => { clearTimeout(tm); tm = setTimeout(run, 180); };
+    const close = () => { if (url) URL.revokeObjectURL(url); m.remove(); };
+    m.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-c]'); if (!b) return;
+      if (b.dataset.c === 'save') {
+        if (!res) { toast('Potongan belum jadi'); return; }
+        v.cuts = v.cuts || []; v.cuts[j] = res; v.cutTol = v.cutTol || {}; v.cutTol[j] = +rng.value;
+        toast('Potongan tersimpan. Jangan lupa Simpan produk'); renderVars();
+      } else if (b.dataset.c === 'del') { v.cuts[j] = null; renderVars(); }
+      close();
+    });
+    run();
+  }
+
   // Satu kali baca foto: semua foto varian pertama (berbagai sisi) + 1 foto tiap varian lain untuk warnanya.
   async function describeProduct(btn) {
     const withPh = ed.variants.filter((v) => v.photos.length);
@@ -665,7 +828,7 @@
         hint.textContent = ''; showPhoto(); updateEstimate(); return;
       }
       photoStore.photo = await Promise.all(v.photos.map(async (b) => ({ blob: b, dataUrl: await blobToDataURL(b) })));
-      catalogSel = { pid, vid, name: p.name, variant: v.name, info: catalogInfo(p, v) };
+      catalogSel = { pid, vid, name: p.name, variant: v.name, info: catalogInfo(p, v), cuts: v.photos.map((_, i) => (v.cuts || [])[i] || null) };
       if (drop) drop.classList.add('from-cat');
       hint.textContent = v.photos.length + ' foto master dipakai. ' + (catalogSel.info ? 'Deskripsi terkunci ikut dikirim, foto tidak dianalisis ulang.' : 'Deskripsi produk belum diisi, jadi foto akan dianalisis dulu. Isi deskripsinya di tab Produk supaya lebih konsisten.');
       try { localStorage.setItem(LAST_PROD, sel.value); } catch (e) {}
@@ -988,7 +1151,7 @@
     // Katalog produk selalu ikut (foto master penting & ukurannya kecil).
     const products = [];
     for (const p of await prodAll()) {
-      products.push(Object.assign({}, p, { variants: await Promise.all((p.variants || []).map(async (v) => Object.assign({}, v, { photos: await Promise.all((v.photos || []).map(blobToDataURL)) }))) }));
+      products.push(Object.assign({}, p, { variants: await Promise.all((p.variants || []).map(async (v) => Object.assign({}, v, { photos: await Promise.all((v.photos || []).map(blobToDataURL)), cuts: await Promise.all((v.cuts || []).map((c) => (c ? blobToDataURL(c) : null))) }))) }));
     }
     const data = { app: 'kang-design', version: 2, created: Date.now(), withKeys: !!st.keys, localStorage: ls, items, products };
     const d = new Date(); const pad = (n) => String(n).padStart(2, '0');
@@ -1059,7 +1222,7 @@
           let np = 0;
           for (const p of data.products || []) {
             const variants = [];
-            for (const v of p.variants || []) variants.push(Object.assign({}, v, { photos: await Promise.all((v.photos || []).map(async (d) => (await fetch(d)).blob())) }));
+            for (const v of p.variants || []) variants.push(Object.assign({}, v, { photos: await Promise.all((v.photos || []).map(async (d) => (await fetch(d)).blob())), cuts: await Promise.all((v.cuts || []).map(async (d) => (d ? (await fetch(d)).blob() : null))) }));
             await prodPut(Object.assign({}, p, { variants })); np++;
           }
           $('#bkMsg').textContent = 'Berhasil dipulihkan (' + np + ' produk, ' + n + ' hasil ditambahkan). App dimuat ulang…';
@@ -1083,7 +1246,7 @@
   }
 
   /* ---------- Mulai ---------- */
-  window.APP = { brand, overlayText, renderSlideshow, toast };
+  window.APP = { brand, overlayText, renderSlideshow, toast, cutout };
   renderHome(); renderKeys(); renderPrefs(); bindBrand(); bindOptions(); bindSaldo(); bindBackup();
   go(location.hash.slice(1) || 'home');
   if ('serviceWorker' in navigator) {

@@ -10,6 +10,9 @@ Web app (PWA) yang bisa dipasang di layar utama iPhone. Isinya 4 workflow (promp
 ## Katalog produk (tab Produk)
 Simpan tiap produk sekali: nama, deskripsi bentuk yang terkunci (bisa diisi otomatis oleh AI dari foto), dan varian warna. Tiap varian punya foto master sendiri (maks 4 sisi) dan keterangan warnanya. Varian baru bisa ditambah kapan saja. Di setiap workflow, pilih produk & warna dari katalog: foto masternya dipakai sebagai acuan dan deskripsi terkuncinya selalu ikut dikirim ke AI, tanpa analisis foto ulang. Katalog disimpan di IndexedDB (`kangdesign`, tabel `products`) dan selalu ikut di file backup.
 
+## Tempel produk asli
+Workflow yang menjamin produk 100% sama: AI hanya membuat latar kosong, lalu potongan foto produk asli ditempel di atasnya dan diatur di HP (ukuran, posisi, bayangan, kecerahan). Potongan dibuat di HP tanpa AI (tombol ✂ di foto master katalog, atau otomatis saat workflow jalan). Paling rapi dengan foto background polos yang kontras dengan produk.
+
 ## AI & cadangan otomatis
 Di Pengaturan → "AI utama untuk tiap tugas" kamu bisa memilih AI favorit per tugas. AI pilihanmu dicoba duluan, sisanya jadi cadangan.
 

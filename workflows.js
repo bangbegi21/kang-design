@@ -446,6 +446,57 @@
     }
   };
 
-  window.WORKFLOWS = [W1, W2, W3, W4];
+
+  /* ================= WORKFLOW 5: Tempel produk asli ================= */
+  // AI hanya membuat latar kosong. Produk = potongan foto aslimu, jadi bentuk, warna & logo 100% sama.
+  const W5 = {
+    id: 'composite',
+    title: 'Tempel produk asli',
+    desc: 'AI hanya membuat latar & suasananya, lalu foto produk aslimu ditempel di atasnya. Bentuk, warna dan logo dijamin sama persis.',
+    art: 'paste',
+    doneMsg: 'Latar siap. Atur produknya dengan penggeser, lalu tekan Simpan foto ini supaya masuk tab Hasil.',
+    estimate: (v) => ({ items: [{ cap: (v.refs || []).length ? 'edit' : 'image', n: +v.n || 1, unit: 'latar', q: v.quality }] }),
+    fields: [
+      { id: 'photo', type: 'photos', label: 'Foto produk (background polos, maks 4). Lebih rapi kalau pilih dari katalog yang sudah dipotong ✂', max: 4, required: true },
+      { id: 'bg', type: 'seg', label: 'Latar', options: [['putih', 'Putih polos'], ['abu', 'Studio abu'], ['kayu', 'Lantai kayu'], ['pantai', 'Pantai'], ['batu', 'Batu & air'], ['warna', 'Warna brand'], ['ref', 'Tiru foto contoh'], ['custom', 'Tulis sendiri']], value: 'kayu' },
+      { id: 'refs', type: 'photos', label: 'Foto contoh suasana (jika pilih "Tiru foto contoh")', max: 1 },
+      { id: 'custom', type: 'text', label: 'Latar tulis sendiri (jika pilih "Tulis sendiri")', placeholder: 'contoh: di atas handuk pantai bergaris biru, cahaya sore' },
+      { id: 'cam', type: 'seg', label: 'Sudut kamera latar (samakan dengan foto produkmu)', options: [['eye', 'Sejajar / sedikit dari atas'], ['high', 'Dari atas 45°'], ['top', 'Tegak lurus dari atas (flat lay)']], value: 'eye' },
+      { id: 'quality', type: 'seg', label: 'Kualitas latar (Gemini)', options: [['std', 'Standar'], ['pro', 'Pro, lebih detail']], value: 'std' },
+      { id: 'ratio', type: 'seg', label: 'Ukuran', options: [['1:1', '1:1 marketplace'], ['4:5', '4:5 feed'], ['9:16', '9:16 story']], value: '1:1' },
+      { id: 'n', type: 'seg', label: 'Jumlah latar', options: [['1', '1'], ['2', '2'], ['3', '3']], value: '1' },
+      { id: 'notes', type: 'textarea', label: 'Catatan latar (opsional)', placeholder: 'contoh: ada daun tropis di pojok, nuansa hangat' }
+    ],
+    async run(v, ctx) {
+      ctx.step('Menyiapkan potongan produk asli');
+      const cutsSaved = (v.catalog && v.catalog.cuts) || [];
+      const cuts = [];
+      for (let i = 0; i < v.photo.length; i++) {
+        if (cutsSaved[i]) { cuts.push(cutsSaved[i]); continue; }
+        try { cuts.push(await window.APP.cutout(v.photo[i].blob)); }
+        catch (e) { ctx.log('Foto ' + (i + 1) + ' tidak bisa dipotong otomatis: ' + e.message, 'err'); }
+      }
+      if (!cuts.length) throw new Error('produk belum bisa dipotong dari background. Buka tab Produk, ketuk ✂ di fotonya dan atur kepekaannya, atau foto ulang dengan background polos');
+      ctx.log(cuts.length + ' potongan siap' + (cutsSaved.some(Boolean) ? ' (dari katalog)' : ' (dipotong otomatis, cek tepinya)'), 'ok');
+      const cam = { eye: 'camera slightly above the surface, about 15-25 degrees, like a product shot on a table', high: 'camera looking down at about 45 degrees', top: 'camera pointing straight down (flat lay, top view)' }[v.cam];
+      const scene = v.bg === 'custom' ? (v.custom || BACKGROUNDS.kayu) : v.bg === 'ref' ? '' : BACKGROUNDS[v.bg];
+      const ref = v.bg === 'ref' && (v.refs || [])[0];
+      const prompt = (ref ? 'Recreate the setting, background, surface, lighting and mood of this photo as a NEW empty scene. Remove every product, shoe, sandal, person, text and logo. ' : 'Photorealistic empty product photography backdrop: ' + scene + '. ') +
+        'The scene must be EMPTY: absolutely no footwear, shoes, sandals, products, people, feet, hands, text or logos. ' +
+        'Leave a clear, flat, uncluttered surface in the lower-centre of the frame where a product will be placed later; keep props only near the edges. ' + cam + '. Soft natural light, realistic depth of field, ' + v.ratio + ' framing. ' +
+        (v.notes ? 'Seller notes (follow them): ' + v.notes : '');
+      const size = RATIOS[v.ratio], n = +v.n || 1;
+      const name = v.catalog ? v.catalog.name + ' ' + v.catalog.variant : 'produk';
+      for (let i = 0; i < n; i++) {
+        ctx.step('Membuat latar ' + (i + 1) + ' dari ' + n);
+        const r = ref
+          ? await AI.run('edit', { prompt, images: [ref.blob], w: size[0], h: size[1], quality: v.quality }, ctx.log)
+          : await AI.run('image', { prompt: prompt + (i ? ' Variation ' + (i + 1) + ': slightly different arrangement.' : ''), w: size[0], h: size[1], quality: v.quality }, ctx.log);
+        await ctx.addComposer(r.blob, cuts, W5.title + ' · ' + name, r, size);
+      }
+    }
+  };
+
+  window.WORKFLOWS = [W1, W5, W2, W3, W4];
   window.WF_RATIOS = RATIOS;
 })();
