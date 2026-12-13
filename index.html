@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=16">
+<link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
 <header class="top">
@@ -49,6 +49,17 @@
     <form id="runForm" class="form"></form>
     <div id="runLog" class="log" hidden></div>
     <div id="runOut" class="out"></div>
+  </section>
+
+  <!-- KATALOG PRODUK -->
+  <section class="view" id="v-products" hidden>
+    <div id="prodListWrap">
+      <h2>Katalog produk</h2>
+      <p class="muted">Simpan tiap produk sekali: foto master dari beberapa sisi untuk tiap warna, plus deskripsi terkunci. Saat membuat konten, tinggal pilih produk & warnanya, tidak perlu foto ulang.</p>
+      <button class="btn sun" id="prodNew" type="button">+ Tambah produk</button>
+      <div class="plist" id="prodList"></div>
+    </div>
+    <div id="prodEdit" hidden></div>
   </section>
 
   <!-- HASIL -->
@@ -116,7 +127,7 @@
     <h3>Backup & pulihkan</h3>
     <div class="key" id="bkBox">
       <div class="key-h"><b id="bkLast">Belum pernah backup</b></div>
-      <small>Data app (pengaturan, profil brand, saldo Gemini, dan semua hasil gambar/video) tersimpan di HP ini saja. Kalau ikon app terhapus, datanya ikut hilang. Simpan backup ke folder pilihanmu di app <b>File</b>.</small>
+      <small>Data app (pengaturan, profil brand, katalog produk & foto masternya, saldo Gemini, dan semua hasil gambar/video) tersimpan di HP ini saja. Kalau ikon app terhapus, datanya ikut hilang. Simpan backup ke folder pilihanmu di app <b>File</b>.</small>
       <small>Catatan iPhone: app web tidak diizinkan menyimpan file sendiri di latar belakang. Jadi setiap minggu app akan <b>mengingatkan</b>, kamu cukup ketuk sekali, pilih <b>Simpan ke File</b>, lalu folder backup-mu. Biasanya iPhone mengingat folder terakhir.</small>
       <label class="row"><input type="checkbox" id="bkRemind"> Ingatkan backup setiap minggu</label>
       <label class="row"><input type="checkbox" id="bkMedia"> Sertakan hasil gambar & video (file jadi lebih besar)</label>
@@ -128,13 +139,14 @@
 
     <h3>Pasang di iPhone</h3>
     <p class="muted">Buka app ini di Safari, ketuk tombol Bagikan, lalu pilih <b>Tambahkan ke Layar Utama</b>.</p>
-    <p class="muted" id="verLine">Versi app: 16 (video referensi & storyboard terstruktur)</p>
+    <p class="muted" id="verLine">Versi app: 17 (katalog produk & varian warna)</p>
     <button class="btn ghost" id="forceUpdate" type="button">Cek & muat versi terbaru</button>
   </section>
 </main>
 
 <nav class="tabs">
   <button data-go="home" class="on"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Beranda</button>
+  <button data-go="products"><svg viewBox="0 0 24 24"><path d="M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8"/></svg>Produk</button>
   <button data-go="results"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 15l5-5 4 4 3-3 4 4"/></svg>Hasil</button>
   <button data-go="settings"><svg viewBox="0 0 24 24"><path d="M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM19 12l2-1-2-4-2 .5-1.5-1L15 4h-4l-.5 2.5-1.5 1L7 7 5 11l2 1v0l-2 1 2 4 2-.5 1.5 1L11 20h4l.5-2.5 1.5-1 2 .5 2-4z"/></svg>Pengaturan</button>
 </nav>
@@ -152,8 +164,8 @@
 </div>
 <div class="toast" id="toast" hidden></div>
 
-<script src="providers.js?v=16"></script>
-<script src="workflows.js?v=16"></script>
-<script src="app.js?v=16"></script>
+<script src="providers.js?v=17"></script>
+<script src="workflows.js?v=17"></script>
+<script src="app.js?v=17"></script>
 </body>
 </html>

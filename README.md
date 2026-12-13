@@ -7,6 +7,9 @@ Web app (PWA) yang bisa dipasang di layar utama iPhone. Isinya 4 workflow (promp
 3. **Karosel Instagram & TikTok** — ide, teks slide, caption, hashtag, gambar slide bertulisan.
 4. **Video komersial pendek** — skrip, storyboard, voice over, lalu video (AI atau slideshow gratis yang dirender di HP).
 
+## Katalog produk (tab Produk)
+Simpan tiap produk sekali: nama, deskripsi bentuk yang terkunci (bisa diisi otomatis oleh AI dari foto), dan varian warna. Tiap varian punya foto master sendiri (maks 4 sisi) dan keterangan warnanya. Varian baru bisa ditambah kapan saja. Di setiap workflow, pilih produk & warna dari katalog: foto masternya dipakai sebagai acuan dan deskripsi terkuncinya selalu ikut dikirim ke AI, tanpa analisis foto ulang. Katalog disimpan di IndexedDB (`kangdesign`, tabel `products`) dan selalu ikut di file backup.
+
 ## AI & cadangan otomatis
 Di Pengaturan → "AI utama untuk tiap tugas" kamu bisa memilih AI favorit per tugas. AI pilihanmu dicoba duluan, sisanya jadi cadangan.
 

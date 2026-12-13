@@ -53,6 +53,16 @@
     }
   }
 
+  // Produk dari katalog: pakai deskripsi terkunci, tanpa analisis foto ulang (lebih konsisten & hemat).
+  const fromCat = (v) => !!(v.catalog && v.catalog.info);
+  async function productInfo(ctx, v, notes) {
+    if (fromCat(v)) {
+      ctx.step('Memakai produk dari katalog: ' + v.catalog.name + ' · ' + v.catalog.variant + ' (deskripsi terkunci, ' + (v.photo || []).length + ' foto master)');
+      return Object.assign({}, v.catalog.info);
+    }
+    return analyzeProduct(ctx, v.photo, notes);
+  }
+
   /* --- Edit pakai foto asli; kalau gagal, buat ulang dari deskripsi --- */
   // strict = foto katalog: kalau edit foto asli gagal, berhenti dan tanya dulu (tidak diam-diam membuat ulang produk dari teks).
   async function editOrGenerate(ctx, prompt, images, size, fallbackPrompt, strict) {
@@ -113,7 +123,7 @@
     makeLabel: 'foto',
     estimate: (v) => {
       const nr = (v.refs || []).length;
-      return { items: [{ cap: 'vision', n: 1 + (nr ? 1 : 0), plan: true }, { cap: 'edit', n: nr || +v.n || 1, unit: 'foto', q: v.quality }] };
+      return { items: [{ cap: 'vision', n: (fromCat(v) ? 0 : 1) + (nr ? 1 : 0), plan: true }, { cap: 'edit', n: nr || +v.n || 1, unit: 'foto', q: v.quality }] };
     },
     fields: [
       { id: 'photo', type: 'photos', label: 'Foto produk (boleh beberapa sisi, maks 4)', max: 4, required: true },
@@ -126,7 +136,7 @@
       { id: 'notes', type: 'textarea', label: 'Catatan (opsional, paling diutamakan)', placeholder: 'contoh: tampilkan sepasang, logo di tali harus terlihat' }
     ],
     async plan(v, ctx) {
-      const info = await analyzeProduct(ctx, v.photo, v.notes);
+      const info = await productInfo(ctx, v, v.notes);
       const refs = v.refs || [];
       const bgText = v.bg === 'custom' ? (v.custom || BG_ID.putih) : v.bg === 'ikut' ? (refs.length ? '' : BG_ID.putih) : BG_ID[v.bg];
       const fields = [productField(info)];
@@ -175,7 +185,7 @@
     desc: 'Unggah foto produkmu dan foto contoh yang kamu suka. Cek & edit rencananya dulu, baru AI membuat foto dengan suasana yang mirip.',
     art: 'ref',
     makeLabel: 'gambar',
-    estimate: (v) => ({ items: [{ cap: 'vision', n: 2, plan: true }, { cap: 'edit', n: +v.n || 1, q: v.quality }] }),
+    estimate: (v) => ({ items: [{ cap: 'vision', n: fromCat(v) ? 1 : 2, plan: true }, { cap: 'edit', n: +v.n || 1, q: v.quality }] }),
     fields: [
       { id: 'photo', type: 'photos', label: 'Foto produkmu (boleh beberapa sisi, maks 4)', max: 4, required: true },
       { id: 'refs', type: 'photos', label: 'Foto contoh / referensi (1–4)', max: 4, required: true },
@@ -188,7 +198,7 @@
       { id: 'notes', type: 'textarea', label: 'Catatan tambahan (opsional, paling diutamakan)', placeholder: 'contoh: anak laki-laki umur 6 tahun, pakai celana pendek, suasana pagi' }
     ],
     async plan(v, ctx) {
-      const info = await analyzeProduct(ctx, v.photo, '');
+      const info = await productInfo(ctx, v, '');
       ctx.step('Membaca foto contoh & menyusun rencana foto');
       const copyNames = { location: 'tempat & background', lighting: 'pencahayaan', pose: 'pose', composition: 'angle kamera & komposisi', color: 'warna & mood', props: 'properti', outfit: 'gaya pakaian' };
       const copy = (v.copy || []).map((k) => copyNames[k]).join(', ') || 'suasana umum';
@@ -247,7 +257,7 @@
     desc: 'Ide konten, teks tiap slide, caption, hashtag. Cek & edit rencananya dulu, baru gambar slide dibuat.',
     art: 'carousel',
     makeLabel: 'gambar slide',
-    estimate: (v) => ({ items: [{ cap: 'vision', n: (v.photo || []).length ? 1 : 0, plan: true }, { cap: 'text', n: 1, plan: true }, { cap: (v.photo || []).length ? 'edit' : 'image', n: +v.count || 5, q: v.quality }] }),
+    estimate: (v) => ({ items: [{ cap: 'vision', n: (v.photo || []).length && !fromCat(v) ? 1 : 0, plan: true }, { cap: 'text', n: 1, plan: true }, { cap: (v.photo || []).length ? 'edit' : 'image', n: +v.count || 5, q: v.quality }] }),
     fields: [
       { id: 'photo', type: 'photos', label: 'Foto produk (disarankan, boleh beberapa sisi, maks 4)', max: 4 },
       { id: 'goal', type: 'seg', label: 'Tujuan konten', options: [['promo', 'Promo / diskon'], ['launch', 'Produk baru'], ['edu', 'Edukasi / tips'], ['why', 'Kenapa pilih kami'], ['ootd', 'Lookbook / OOTD']], value: 'promo' },
@@ -259,7 +269,7 @@
     ],
     async plan(v, ctx) {
       const photo = v.photo[0];
-      const info = photo ? await analyzeProduct(ctx, v.photo, v.info) : { description_en: 'stylish sandals', description_id: 'sandal', name_id: 'sandal' };
+      const info = photo ? await productInfo(ctx, v, v.info) : { description_en: 'stylish sandals', description_id: 'sandal', name_id: 'sandal' };
       const goals = { promo: 'promo/diskon yang bikin orang segera beli', launch: 'pengenalan produk baru', edu: 'edukasi/tips seputar sandal (cara memilih, merawat, padu padan)', why: 'alasan memilih brand ini dibanding yang lain', ootd: 'inspirasi gaya/OOTD memakai sandal ini' };
       ctx.step('Menyusun ide & teks karosel');
       const r = await AI.run('text', {
@@ -326,7 +336,7 @@
     ],
     estimate(v) {
       const n = SCENES_FOR[v.dur] || 4, per = (+v.dur) / n;
-      const items = [{ cap: 'vision', n: 1, plan: true }, { cap: 'text', n: 1, plan: true }];
+      const items = [{ cap: 'vision', n: fromCat(v) ? 0 : 1, plan: true }, { cap: 'text', n: 1, plan: true }];
       const extra = [];
       const rv = (v.refvid || [])[0];
       if (rv) {
@@ -338,7 +348,7 @@
       return { items, extra };
     },
     async plan(v, ctx) {
-      const info = await analyzeProduct(ctx, v.photo, v.info);
+      const info = await productInfo(ctx, v, v.info);
       const total = +v.dur, n = SCENES_FOR[v.dur] || 4, per = total / n;
       // Langkah opsional: baca alur video referensi (urutan shot, gerakan kamera, tempo, mood).
       let ref = null;

@@ -30,12 +30,13 @@
   }
 
   /* ---------- Navigasi ---------- */
-  const VIEWS = ['home', 'run', 'results', 'settings'];
+  const VIEWS = ['home', 'run', 'products', 'results', 'settings'];
   function go(name) {
     if (!VIEWS.includes(name)) name = 'home';
     VIEWS.forEach((v) => { $('#v-' + v).hidden = v !== name; });
     document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.go === name || (name === 'run' && b.dataset.go === 'home')));
     if (name === 'results') renderGallery();
+    if (name === 'products') renderProducts();
     if (name === 'home') updateSetupNote();
     window.scrollTo(0, 0);
     if (name !== 'run' && location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
@@ -89,7 +90,8 @@
   const photoStore = {};
   function fieldHTML(f) {
     const lab = esc(f.label) + (f.required ? ' *' : '');
-    if (f.type === 'photos') return `<div class="drop"><b>${lab}</b><input type="file" accept="image/*" ${f.max > 1 ? 'multiple' : ''} id="f_${f.id}"><div class="thumbs" id="t_${f.id}"></div></div>`;
+    const pick = f.id === 'photo' ? `<div class="pick"><label>Produk dari katalog<select id="f_catalog"><option value="">Memuat katalog…</option></select></label><small class="muted" id="catHint"></small></div>` : '';
+    if (f.type === 'photos') return pick + `<div class="drop"><b>${lab}</b><input type="file" accept="image/*" ${f.max > 1 ? 'multiple' : ''} id="f_${f.id}"><div class="thumbs" id="t_${f.id}"></div></div>`;
     if (f.type === 'seg' || f.type === 'checks') {
       const t = f.type === 'seg' ? 'radio' : 'checkbox';
       const vals = [].concat(f.value || []);
@@ -109,6 +111,8 @@
     form.innerHTML = current.fields.map(fieldHTML).join('') + '<button class="btn sun" type="submit" id="goBtn">Jalankan workflow</button><div id="estLine" class="est"></div>';
     form.oninput = form.onchange = () => updateEstimate();
     $('#runLog').hidden = true; $('#runLog').innerHTML = ''; $('#runOut').innerHTML = '';
+    let showProductPhoto = () => {};
+    const dropCatalog = () => { if (catalogSel && $('#f_catalog')) { $('#f_catalog').value = ''; catalogSel = null; $('#catHint').textContent = ''; $('#f_photo').closest('.drop').classList.remove('from-cat'); } };
     current.fields.filter((f) => f.type === 'photos').forEach((f) => {
       photoStore[f.id] = [];
       const show = () => {
@@ -116,8 +120,10 @@
         $('#t_' + f.id).innerHTML = list.map((p) => `<img src="${p.dataUrl}" alt="">`).join('') +
           (list.length ? `<button type="button" class="btn ghost" style="min-height:40px;padding:4px 12px;font-size:14px" data-clear="${f.id}">Hapus ${list.length > 1 ? 'semua (' + list.length + ')' : ''}</button>` : '');
       };
+      if (f.id === 'photo') showProductPhoto = show;
       $('#f_' + f.id).addEventListener('change', async (e) => {
         // Foto bisa dipilih sekaligus atau ditambah satu per satu, sampai batas maksimal.
+        if (f.id === 'photo' && catalogSel) { dropCatalog(); photoStore.photo = []; }
         const room = f.max - (f.max > 1 ? photoStore[f.id].length : 0);
         const files = [...e.target.files].slice(0, Math.max(0, room));
         if (e.target.files.length > room) toast('Maksimal ' + f.max + ' foto');
@@ -129,9 +135,10 @@
         show(); updateEstimate();
       });
       $('#t_' + f.id).addEventListener('click', (e) => {
-        if (e.target.closest('[data-clear]')) { photoStore[f.id] = []; show(); updateEstimate(); }
+        if (e.target.closest('[data-clear]')) { if (f.id === 'photo') dropCatalog(); photoStore[f.id] = []; show(); updateEstimate(); }
       });
     });
+    bindCatalogPicker(() => showProductPhoto());
     current.fields.filter((f) => f.type === 'video').forEach((f) => {
       photoStore[f.id] = [];
       const box = $('#t_' + f.id);
@@ -228,6 +235,7 @@
       else if (f.type === 'checks') v[f.id] = [...document.querySelectorAll(`input[name="f_${f.id}"]:checked`)].map((x) => x.value);
       else v[f.id] = ($('#f_' + f.id) || {}).value || '';
     }
+    v.catalog = catalogSel;
     return v;
   }
   // Perkiraan biaya satu kali jalan, tampil di tombol dan berubah saat pilihan diganti.
@@ -267,6 +275,7 @@
       else v[f.id] = $('#f_' + f.id).value.trim();
       if (f.required && (!v[f.id] || !v[f.id].length)) throw new Error('Isi dulu: ' + f.label);
     }
+    v.catalog = catalogSel;
     return v;
   }
   $('#runForm').addEventListener('submit', async (e) => {
@@ -427,8 +436,13 @@
   let dbp;
   function db() {
     if (!dbp) dbp = new Promise((res, rej) => {
-      const r = indexedDB.open('kangdesign', 1);
-      r.onupgradeneeded = () => r.result.createObjectStore('items', { keyPath: 'id', autoIncrement: true });
+      // v2: tambah tabel 'products' (katalog produk + varian warna dengan foto master).
+      const r = indexedDB.open('kangdesign', 2);
+      r.onupgradeneeded = () => {
+        const d = r.result;
+        if (!d.objectStoreNames.contains('items')) d.createObjectStore('items', { keyPath: 'id', autoIncrement: true });
+        if (!d.objectStoreNames.contains('products')) d.createObjectStore('products', { keyPath: 'id' });
+      };
       r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
     });
     return dbp;
@@ -456,6 +470,212 @@
     const d = await db();
     await new Promise((res) => { const tx = d.transaction('items', 'readwrite'); tx.objectStore('items').delete(id); tx.oncomplete = res; });
   }
+  /* ---------- Katalog produk (foto master + deskripsi terkunci + varian warna) ----------
+     Tiap produk disimpan sekali. Bentuk produk dijelaskan sekali (sama untuk semua warna),
+     tiap varian warna punya foto master & keterangan warnanya sendiri. Saat membuat konten,
+     produk dipilih dari sini: fotonya dipakai sebagai acuan dan deskripsinya selalu ikut terkirim. */
+  const uid = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  async function prodAll() {
+    try {
+      const d = await db();
+      return await new Promise((res) => {
+        const q = d.transaction('products').objectStore('products').getAll();
+        q.onsuccess = () => res(q.result.sort((a, b) => (b.updated || 0) - (a.updated || 0))); q.onerror = () => res([]);
+      });
+    } catch (e) { return []; }
+  }
+  async function prodPut(p) {
+    const d = await db();
+    await new Promise((res, rej) => { const tx = d.transaction('products', 'readwrite'); tx.objectStore('products').put(p); tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+  }
+  async function prodDel(id) {
+    const d = await db();
+    await new Promise((res) => { const tx = d.transaction('products', 'readwrite'); tx.objectStore('products').delete(id); tx.oncomplete = res; });
+  }
+  // Deskripsi Inggris dari AI hanya dipakai kalau teks Indonesianya belum kamu ubah (kalau diubah, teksmu yang jadi patokan).
+  const enOk = (id, en, src) => !!(en && id && id === src);
+  function catalogInfo(p, v) {
+    if (!p || !v || !(p.shape_id || '').trim()) return null;
+    const label = (p.name || 'Produk') + (v.name ? ' ' + v.name : '');
+    const did = p.shape_id.trim() + (p.type ? ' (' + p.type + ')' : '') + ' Varian warna "' + (v.name || '-') + '"' + (v.color_id ? ': ' + v.color_id.trim() : '') + '.' +
+      (p.notes ? ' Wajib: ' + p.notes.trim() : '');
+    const colorEnOk = !v.color_id || enOk(v.color_id, v.color_en, v.color_src);
+    const den = enOk(p.shape_id, p.shape_en, p.shape_src) && colorEnOk ? p.shape_en + (v.color_en ? ' Colourway "' + (v.name || '') + '": ' + v.color_en : '') : '';
+    return { name_id: label, type: p.type || 'sandal', description_id: did, description_en: den, fromCatalog: true };
+  }
+
+  /* Daftar produk */
+  let prodUrls = [];
+  const freeUrls = () => { prodUrls.forEach(URL.revokeObjectURL); prodUrls = []; };
+  const objUrl = (b) => { const u = URL.createObjectURL(b); prodUrls.push(u); return u; };
+  async function renderProducts() {
+    freeUrls();
+    $('#prodEdit').hidden = true; $('#prodListWrap').hidden = false;
+    const list = await prodAll();
+    const el = $('#prodList');
+    if (!list.length) { el.innerHTML = '<div class="empty">Belum ada produk. Tambahkan produkmu sekali, nanti tinggal dipilih saat membuat konten.</div>'; return; }
+    el.innerHTML = list.map((p) => {
+      const first = (p.variants || []).find((v) => v.photos && v.photos.length);
+      const nph = (p.variants || []).reduce((a, v) => a + (v.photos || []).length, 0);
+      return `<button class="pcard" type="button" data-pid="${esc(p.id)}">${first ? `<img src="${objUrl(first.photos[0])}" alt="">` : '<span class="noimg">Belum ada foto</span>'}` +
+        `<span class="pc-b"><b>${esc(p.name || 'Tanpa nama')}</b><span class="vchips">${(p.variants || []).map((v) => `<i>${esc(v.name || '-')}</i>`).join('')}</span>` +
+        `<small>${nph} foto master · ${(p.shape_id || '').trim() ? 'deskripsi terkunci ✓' : '<b class="bad">deskripsi belum diisi</b>'}</small></span></button>`;
+    }).join('');
+  }
+  $('#prodList').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-pid]'); if (!b) return;
+    const p = (await prodAll()).find((x) => x.id === b.dataset.pid);
+    if (p) openProduct(p);
+  });
+  $('#prodNew').onclick = () => openProduct(null);
+
+  /* Editor produk */
+  let ed = null, edNew = false;
+  function openProduct(p) {
+    edNew = !p;
+    ed = p ? JSON.parse(JSON.stringify(Object.assign({}, p, { variants: [] }))) : { id: uid('p'), name: '', type: '', shape_id: '', shape_en: '', shape_src: '', notes: '', created: Date.now() };
+    // Blob tidak ikut JSON, jadi varian disalin manual.
+    ed.variants = p ? p.variants.map((v) => Object.assign({}, v, { photos: (v.photos || []).slice() })) : [{ id: uid('v'), name: '', color_id: '', photos: [] }];
+    $('#prodListWrap').hidden = true;
+    const box = $('#prodEdit'); box.hidden = false;
+    box.innerHTML = `<button class="back" type="button" data-pe="back">‹ Katalog produk</button><h2>${edNew ? 'Produk baru' : 'Edit produk'}</h2>
+      <div class="form"><label>Nama produk *<input data-k="name" placeholder="contoh: Model 1"></label>
+      <label>Jenis produk<input data-k="type" placeholder="contoh: sandal slide anak"></label></div>
+      <h3>Varian warna</h3>
+      <p class="muted">Tiap warna punya foto master sendiri, maks 4 foto (depan, samping, atas, sol). Foto terbaik: background polos, cahaya terang, produk utuh terlihat, tidak buram.</p>
+      <div id="peVars" class="vars"></div>
+      <button class="btn ghost" type="button" data-pe="addvar">+ Tambah varian warna</button>
+      <h3>Deskripsi terkunci</h3>
+      <p class="muted">Selalu ikut dikirim ke AI setiap membuat konten produk ini, supaya bentuknya tidak berubah-ubah. Foto tidak perlu dianalisis ulang setiap kali.</p>
+      <button class="btn sun" type="button" data-pe="ai">Isi otomatis dari foto master (AI)</button>
+      <div class="form"><label>Bentuk & detail (sama untuk semua warna)<textarea data-k="shape_id" rows="5" placeholder="contoh: sandal slide anak, satu tali lebar di depan dengan logo bintang timbul di tengah, sol tebal dengan pola gerigi di bawah"></textarea></label>
+      <label>Yang wajib terlihat / tidak boleh berubah (opsional)<textarea data-k="notes" rows="2" placeholder="contoh: logo di tali harus selalu terlihat dan tidak boleh dipindah"></textarea></label></div>
+      <small id="peMsg" class="muted"></small>
+      <div class="plan-acts"><button class="btn sun" type="button" data-pe="save">Simpan produk</button>${edNew ? '' : '<button class="btn ghost" type="button" data-pe="del">Hapus produk</button>'}</div>`;
+    box.querySelectorAll('[data-k]').forEach((el) => { el.value = ed[el.dataset.k] || ''; el.oninput = () => { ed[el.dataset.k] = el.value; }; });
+    renderVars();
+    window.scrollTo(0, 0);
+  }
+  function renderVars() {
+    freeUrls();
+    const wrap = $('#peVars');
+    wrap.innerHTML = ed.variants.map((v, i) => `<div class="var" data-vi="${i}"><div class="var-h"><input data-vk="name" placeholder="Nama warna, contoh: Hitam">` +
+      (ed.variants.length > 1 ? `<button class="btn ghost" type="button" data-pe="delvar">Hapus</button>` : '') + `</div>` +
+      `<div class="thumbs">${v.photos.map((b, j) => `<span class="th"><img src="${objUrl(b)}" alt="Foto ${j + 1}"><button type="button" data-pe="delph" data-j="${j}" aria-label="Hapus foto ${j + 1}">×</button></span>`).join('')}` +
+      (v.photos.length < 4 ? `<label class="addph">+ Foto<input type="file" accept="image/*" multiple hidden data-pe="addph"></label>` : '') + `</div>` +
+      `<label>Warna & detail varian ini<textarea data-vk="color_id" rows="2" placeholder="contoh: tali hitam doff, sol atas hitam, sol bawah abu tua, logo putih"></textarea></label></div>`).join('');
+    wrap.querySelectorAll('[data-vi]').forEach((card) => {
+      const v = ed.variants[+card.dataset.vi];
+      card.querySelectorAll('[data-vk]').forEach((el) => { el.value = v[el.dataset.vk] || ''; el.oninput = () => { v[el.dataset.vk] = el.value; }; });
+    });
+  }
+  $('#prodEdit').addEventListener('change', async (e) => {
+    const inp = e.target.closest('[data-pe=addph]'); if (!inp) return;
+    const v = ed.variants[+inp.closest('[data-vi]').dataset.vi];
+    const files = [...inp.files].slice(0, 4 - v.photos.length);
+    if (inp.files.length > files.length) toast('Maksimal 4 foto per warna');
+    try { for (const f of files) v.photos.push((await prepPhoto(f, 1024)).blob); } catch (err) { toast('Foto tidak bisa dibaca, coba foto lain'); }
+    renderVars();
+  });
+  let delProdArm = false, aiArm = false;
+  $('#prodEdit').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-pe]'); if (!b) return;
+    const a = b.dataset.pe, card = b.closest('[data-vi]'), v = card && ed.variants[+card.dataset.vi];
+    if (a === 'back') { ed = null; renderProducts(); window.scrollTo(0, 0); }
+    else if (a === 'addvar') { ed.variants.push({ id: uid('v'), name: '', color_id: '', photos: [] }); renderVars(); setTimeout(() => { const l = $('#peVars').lastElementChild; l && l.querySelector('input').focus(); }, 30); }
+    else if (a === 'delvar') { ed.variants.splice(+card.dataset.vi, 1); renderVars(); }
+    else if (a === 'delph') { v.photos.splice(+b.dataset.j, 1); renderVars(); }
+    else if (a === 'ai') {
+      if ((ed.shape_id || '').trim() && ed.shape_id !== ed.shape_src && !aiArm) {
+        aiArm = true; b.textContent = 'Ketuk lagi: deskripsi tulisanmu akan diganti'; setTimeout(() => { aiArm = false; b.textContent = 'Isi otomatis dari foto master (AI)'; }, 4000); return;
+      }
+      aiArm = false; await describeProduct(b);
+    }
+    else if (a === 'save') {
+      ed.name = (ed.name || '').trim();
+      if (!ed.name) { toast('Isi nama produk dulu'); return; }
+      ed.variants = ed.variants.filter((x) => (x.name || '').trim() || x.photos.length);
+      if (!ed.variants.length) ed.variants = [{ id: uid('v'), name: '', color_id: '', photos: [] }];
+      ed.variants.forEach((x, i) => { x.name = (x.name || '').trim() || 'Warna ' + (i + 1); });
+      ed.updated = Date.now();
+      try { await prodPut(ed); toast('Produk tersimpan'); ed = null; renderProducts(); window.scrollTo(0, 0); }
+      catch (err) { toast('Gagal menyimpan: ' + err.message); }
+    }
+    else if (a === 'del') {
+      if (!delProdArm) { delProdArm = true; b.textContent = 'Ketuk lagi untuk hapus'; setTimeout(() => { delProdArm = false; b.textContent = 'Hapus produk'; }, 3000); return; }
+      delProdArm = false; await prodDel(ed.id); ed = null; toast('Produk dihapus'); renderProducts();
+    }
+  });
+  // Satu kali baca foto: semua foto varian pertama (berbagai sisi) + 1 foto tiap varian lain untuk warnanya.
+  async function describeProduct(btn) {
+    const withPh = ed.variants.filter((v) => v.photos.length);
+    if (!withPh.length) { toast('Tambahkan foto master dulu'); return; }
+    const main = withPh[0], others = withPh.slice(1, 5);
+    const imgs = main.photos.concat(others.map((v) => v.photos[0]));
+    const msg = $('#peMsg'); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> AI sedang membaca foto…';
+    const nm = (v, i) => (v.name || '').trim() || 'Warna ' + (i + 1);
+    try {
+      const images = await Promise.all(imgs.map(blobToDataURL));
+      const r = await AI.run('vision', {
+        json: true, temperature: 0.2, images,
+        prompt: 'You are a footwear product photographer writing a master product description that an image model will use to redraw this exact product faithfully. ' +
+          'Images 1-' + main.photos.length + ' show the SAME product in colourway "' + nm(main, 0) + '" from different sides. ' +
+          others.map((v, i) => 'Image ' + (main.photos.length + i + 1) + ' shows the same product model in colourway "' + nm(v, i + 1) + '". ').join('') +
+          'The shape is identical across colourways; only colours may differ. ' + (ed.type ? 'Seller says the product type is: ' + ed.type + '. ' : '') + (ed.notes ? 'Seller notes: ' + ed.notes + '. ' : '') +
+          'Answer JSON: {"type":"jenis produk singkat dalam Bahasa Indonesia","shape_id":"3-4 kalimat Bahasa Indonesia: bentuk keseluruhan, jumlah & posisi tali, logo (bentuk & letak persis), bentuk & ketebalan sol, pola sol bawah, bahan & tekstur, jahitan. JANGAN sebut warna","shape_en":"the same in precise English, no colours","variants":[{"colorway":"name as given","color_id":"warna tiap bagian (tali, sol atas, sol samping, sol bawah, logo) dalam Bahasa Indonesia","color_en":"same in English"}]}'
+      }, (m, cls) => { if (cls !== 'ok') msg.textContent = m; });
+      const d = r.data || {};
+      if (!d.shape_id) throw new Error('AI tidak mengirim deskripsi');
+      ed.shape_id = ed.shape_src = String(d.shape_id).trim(); ed.shape_en = String(d.shape_en || '').trim();
+      if (!ed.type && d.type) ed.type = String(d.type);
+      [main].concat(others).forEach((v, i) => {
+        const x = (d.variants || [])[i]; if (!x || !x.color_id) return;
+        if ((v.color_id || '').trim() && v.color_id !== v.color_src) return; // keterangan warna buatanmu tidak ditimpa
+        v.color_id = v.color_src = String(x.color_id).trim(); v.color_en = String(x.color_en || '').trim();
+      });
+      $('#prodEdit').querySelectorAll('[data-k]').forEach((el) => { el.value = ed[el.dataset.k] || ''; });
+      renderVars();
+      msg.textContent = 'Deskripsi terisi oleh ' + r.provider + '. Periksa & perbaiki kalau ada yang kurang tepat, lalu Simpan.';
+    } catch (err) { msg.textContent = 'Gagal membaca foto: ' + err.message; }
+    btn.disabled = false; btn.textContent = 'Isi otomatis dari foto master (AI)';
+  }
+
+  /* Pilih produk dari katalog di formulir workflow */
+  let catalogSel = null;
+  const LAST_PROD = 'kd_lastprod';
+  async function bindCatalogPicker(showPhoto) {
+    catalogSel = null;
+    const sel = $('#f_catalog'); if (!sel) return;
+    const list = await prodAll();
+    const usable = list.filter((p) => (p.variants || []).some((v) => v.photos && v.photos.length));
+    const box = sel.closest('.pick');
+    if (!usable.length) {
+      box.innerHTML = '<small class="muted">Tip: simpan produkmu di tab <a href="#products" data-go="products">Produk</a> supaya tidak perlu unggah & foto ulang setiap kali.</small>';
+      return;
+    }
+    sel.innerHTML = '<option value="">Unggah foto produk baru</option>' + usable.map((p) => `<optgroup label="${esc(p.name)}">` +
+      p.variants.filter((v) => v.photos.length).map((v) => `<option value="${esc(p.id + '|' + v.id)}">${esc(p.name + ' · ' + v.name)}</option>`).join('') + '</optgroup>').join('');
+    const drop = $('#f_photo') && $('#f_photo').closest('.drop');
+    const apply = async () => {
+      const [pid, vid] = sel.value.split('|');
+      const p = usable.find((x) => x.id === pid), v = p && p.variants.find((x) => x.id === vid);
+      const hint = $('#catHint');
+      if (!v) {
+        catalogSel = null; photoStore.photo = []; if (drop) drop.classList.remove('from-cat');
+        hint.textContent = ''; showPhoto(); updateEstimate(); return;
+      }
+      photoStore.photo = await Promise.all(v.photos.map(async (b) => ({ blob: b, dataUrl: await blobToDataURL(b) })));
+      catalogSel = { pid, vid, name: p.name, variant: v.name, info: catalogInfo(p, v) };
+      if (drop) drop.classList.add('from-cat');
+      hint.textContent = v.photos.length + ' foto master dipakai. ' + (catalogSel.info ? 'Deskripsi terkunci ikut dikirim, foto tidak dianalisis ulang.' : 'Deskripsi produk belum diisi, jadi foto akan dianalisis dulu. Isi deskripsinya di tab Produk supaya lebih konsisten.');
+      try { localStorage.setItem(LAST_PROD, sel.value); } catch (e) {}
+      showPhoto(); updateEstimate();
+    };
+    sel.onchange = apply;
+    const last = localStorage.getItem(LAST_PROD);
+    if (last && [...sel.options].some((o) => o.value === last)) { sel.value = last; await apply(); }
+  }
+
   let urls = [];
   async function renderGallery() {
     urls.forEach(URL.revokeObjectURL); urls = [];
@@ -761,11 +981,16 @@
   async function prepareBackup() {
     const st = bkState();
     const ls = {};
-    ['kd_settings', 'kd_brand', 'kd_budget'].forEach((k) => { const v = localStorage.getItem(k); if (v) ls[k] = v; });
+    ['kd_settings', 'kd_brand', 'kd_budget', 'kd_lastprod'].forEach((k) => { const v = localStorage.getItem(k); if (v) ls[k] = v; });
     if (ls.kd_settings && !st.keys) { try { const o = JSON.parse(ls.kd_settings); o.keys = {}; ls.kd_settings = JSON.stringify(o); } catch (e) {} }
     const items = [];
     if (st.media) for (const it of await dbAll()) items.push({ kind: it.kind, title: it.title, wf: it.wf, created: it.created, data: await blobToDataURL(it.blob) });
-    const data = { app: 'kang-design', version: 1, created: Date.now(), withKeys: !!st.keys, localStorage: ls, items };
+    // Katalog produk selalu ikut (foto master penting & ukurannya kecil).
+    const products = [];
+    for (const p of await prodAll()) {
+      products.push(Object.assign({}, p, { variants: await Promise.all((p.variants || []).map(async (v) => Object.assign({}, v, { photos: await Promise.all((v.photos || []).map(blobToDataURL)) }))) }));
+    }
+    const data = { app: 'kang-design', version: 2, created: Date.now(), withKeys: !!st.keys, localStorage: ls, items, products };
     const d = new Date(); const pad = (n) => String(n).padStart(2, '0');
     const name = 'kangdesign-backup-' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + '.json';
     bkFileCache = new File([JSON.stringify(data)], name, { type: 'application/json' });
@@ -813,7 +1038,7 @@
         if (data.app !== 'kang-design') throw new Error('ini bukan file backup Kang Design');
         const when = new Date(data.created).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
         $('#bkMsg').innerHTML = '';
-        const msg = document.createElement('span'); msg.textContent = 'Backup tanggal ' + when + ' berisi ' + (data.items || []).length + ' hasil' + (data.withKeys ? ' dan API key' : '') + '. Pengaturan di HP ini akan diganti. ';
+        const msg = document.createElement('span'); msg.textContent = 'Backup tanggal ' + when + ' berisi ' + (data.products || []).length + ' produk katalog, ' + (data.items || []).length + ' hasil' + (data.withKeys ? ' dan API key' : '') + '. Pengaturan di HP ini akan diganti. ';
         const yes = document.createElement('button'); yes.type = 'button'; yes.className = 'btn sun'; yes.textContent = 'Ya, pulihkan';
         $('#bkMsg').append(msg, yes);
         yes.onclick = async () => {
@@ -830,14 +1055,21 @@
             const blob = await (await fetch(it.data)).blob();
             await dbPut({ kind: it.kind, title: it.title, wf: it.wf, created: it.created, blob }); n++;
           }
-          $('#bkMsg').textContent = 'Berhasil dipulihkan (' + n + ' hasil ditambahkan). App dimuat ulang…';
+          // Produk dengan id yang sama diganti versi dari backup; produk lain di HP ini tetap ada.
+          let np = 0;
+          for (const p of data.products || []) {
+            const variants = [];
+            for (const v of p.variants || []) variants.push(Object.assign({}, v, { photos: await Promise.all((v.photos || []).map(async (d) => (await fetch(d)).blob())) }));
+            await prodPut(Object.assign({}, p, { variants })); np++;
+          }
+          $('#bkMsg').textContent = 'Berhasil dipulihkan (' + np + ' produk, ' + n + ' hasil ditambahkan). App dimuat ulang…';
           setTimeout(() => location.reload(), 1200);
         };
       } catch (err) { $('#bkMsg').textContent = 'File tidak bisa dipulihkan: ' + err.message; }
     };
     // Pengingat mingguan saat app dibuka.
     const st = bkState();
-    const hasData = Object.values(S.keys).some(Boolean) || localStorage.getItem('kd_brand') || (await dbAll()).length;
+    const hasData = Object.values(S.keys).some(Boolean) || localStorage.getItem('kd_brand') || (await dbAll()).length || (await prodAll()).length;
     if (st.remind && hasData && (!st.last || Date.now() - st.last >= 7 * 864e5)) {
       if (st.snooze && Date.now() < st.snooze) return;
       const banner = $('#bkBanner'), bgo = $('#bkBannerGo');
