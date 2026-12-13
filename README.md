@@ -7,8 +7,14 @@ Web app (PWA) yang bisa dipasang di layar utama iPhone. Isinya 4 workflow (promp
 3. **Karosel Instagram & TikTok** — ide, teks slide, caption, hashtag, gambar slide bertulisan.
 4. **Video komersial pendek** — skrip, storyboard, voice over, lalu video (AI atau slideshow gratis yang dirender di HP).
 
-## Katalog produk (tab Produk)
-Simpan tiap produk sekali: nama, deskripsi bentuk yang terkunci (bisa diisi otomatis oleh AI dari foto), dan varian warna. Tiap varian punya foto master sendiri (maks 4 sisi) dan keterangan warnanya. Varian baru bisa ditambah kapan saja. Di setiap workflow, pilih produk & warna dari katalog: foto masternya dipakai sebagai acuan dan deskripsi terkuncinya selalu ikut dikirim ke AI, tanpa analisis foto ulang. Katalog disimpan di IndexedDB (`kangdesign`, tabel `products`) dan selalu ikut di file backup.
+## Foto produk master (menu paling atas, tab Master)
+Tiap produk disimpan sekali: nama, deskripsi bentuk yang terkunci (bisa diisi otomatis oleh AI), dan varian warna. Tiap varian punya slot foto per sisi (depan, belakang, kanan, kiri, atas, bawah, serong opsional). Foto yang diambil dirapikan AI jadi foto studio background putih tanpa mengubah produk; kalau kurang pas bisa diulangi, atau pakai foto asli. Setelah semua beres, varian ditandai **Fix**. Hanya varian Fix yang muncul di semua workflow, dan deskripsi terkuncinya selalu ikut dikirim ke AI. Data di IndexedDB (`kangdesign`, tabel `products`) dan selalu ikut di file backup.
+
+## Tempel produk asli
+Workflow yang menjamin produk 100% sama: AI hanya membuat latar kosong, lalu potongan foto produk asli ditempel di atasnya dan diatur di HP (ukuran, posisi, bayangan, kecerahan). Potongan dibuat di HP tanpa AI (tombol ✂ di foto master katalog, atau otomatis saat workflow jalan). Paling rapi dengan foto background polos yang kontras dengan produk.
+
+## QC otomatis
+Setiap gambar yang digambar ulang AI (marketplace, referensi, karosel, frame video) dibandingkan dengan foto produk master oleh AI pembaca foto. Hasil diberi tanda "QC lolos" atau peringatan beserta bedanya. Mode bawaan: kalau tidak lolos, diulang 1x otomatis dengan koreksi lalu diambil yang paling mirip. Bisa diubah ke "beri tanda saja" atau "mati" di Pengaturan → Opsi lanjutan.
 
 ## AI & cadangan otomatis
 Di Pengaturan → "AI utama untuk tiap tugas" kamu bisa memilih AI favorit per tugas. AI pilihanmu dicoba duluan, sisanya jadi cadangan.

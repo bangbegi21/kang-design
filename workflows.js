@@ -57,7 +57,7 @@
   const fromCat = (v) => !!(v.catalog && v.catalog.info);
   async function productInfo(ctx, v, notes) {
     if (fromCat(v)) {
-      ctx.step('Memakai produk dari katalog: ' + v.catalog.name + ' · ' + v.catalog.variant + ' (deskripsi terkunci, ' + (v.photo || []).length + ' foto master)');
+      ctx.step('Memakai foto produk master: ' + v.catalog.name + ' · ' + v.catalog.variant + ' (deskripsi terkunci, ' + (v.photo || []).length + ' foto master)');
       return Object.assign({}, v.catalog.info);
     }
     return analyzeProduct(ctx, v.photo, notes);
@@ -65,7 +65,7 @@
 
   /* --- Edit pakai foto asli; kalau gagal, buat ulang dari deskripsi --- */
   // strict = foto katalog: kalau edit foto asli gagal, berhenti dan tanya dulu (tidak diam-diam membuat ulang produk dari teks).
-  async function editOrGenerate(ctx, prompt, images, size, fallbackPrompt, strict) {
+  async function editOrGenerateOnce(ctx, prompt, images, size, fallbackPrompt, strict) {
     const [w, h] = size;
     if (images && images.length) {
       try {
@@ -84,6 +84,50 @@
     }
     const r = await AI.run('image', { prompt: fallbackPrompt || prompt, w, h, quality: ctx.quality }, ctx.log);
     return Object.assign(r, { faithful: false });
+  }
+
+  /* --- QC otomatis: AI pembaca foto membandingkan produk di hasil dengan foto master ---
+     Mode (Pengaturan): off = tanpa cek, warn = cek & beri tanda, retry = cek, kalau tidak lolos ulang 1x lalu ambil yang terbaik.
+     Cek memakai AI "membaca foto" (Gemini gratis lebih dulu), jauh lebih murah dari membuat gambar. */
+  const qcMode = () => localStorage.getItem('kd_qc') || 'retry';
+  const toDataURL = (b) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
+  async function qcCheck(ctx, blob) {
+    const refs = (ctx.qcRefs || []).slice(0, 3);
+    if (!refs.length) return null;
+    try {
+      const r = await AI.run('vision', {
+        json: true, temperature: 0, images: refs.concat([await toDataURL(blob)]),
+        prompt: 'Quality control for product photos. Images 1-' + refs.length + ' are reference photos of the REAL product' + (ctx.qcDesc ? ' (' + ctx.qcDesc + ')' : '') + '. The LAST image is a generated marketing photo that must show exactly this product. ' +
+          'Compare ONLY the product itself; ignore background, people, clothing, lighting, camera angle and how many products are shown. Check: overall shape and proportions, colours of each part, number and position of straps, logo design and placement, sole thickness and outsole pattern, motifs and textures. ' +
+          'If the product is missing or hard to see, it fails. Be strict about logo and colour changes but tolerant of different viewing angles. ' +
+          'Answer JSON: {"score": 0-100 similarity of the product, "pass": true if score >= 75 and there is no clear design change, "issues": ["each difference, short, in Bahasa Indonesia"]}'
+      }, () => {});
+      const d = r.data || {};
+      const score = Math.max(0, Math.min(100, Math.round(+d.score || 0)));
+      return { score, pass: d.pass === true && score >= 75, issues: (d.issues || []).map(String).slice(0, 4), by: r.provider };
+    } catch (e) { ctx.log('QC dilewati: ' + e.message.split('. Solusi')[0], 'err'); return null; }
+  }
+  async function editOrGenerate(ctx, prompt, images, size, fallbackPrompt, strict) {
+    const mode = qcMode();
+    let r = await editOrGenerateOnce(ctx, prompt, images, size, fallbackPrompt, strict);
+    if (mode === 'off' || !(ctx.qcRefs || []).length) return r;
+    ctx.log('QC: membandingkan produk di hasil dengan foto master…');
+    r.qc = await qcCheck(ctx, r.blob);
+    if (!r.qc) return r;
+    const say = (q) => (q.pass ? '✓ QC lolos, kemiripan ' + q.score + '/100' : '⚠ QC tidak lolos, kemiripan ' + q.score + '/100' + (q.issues.length ? ': ' + q.issues.join('; ') : ''));
+    ctx.log(say(r.qc), r.qc.pass ? 'ok' : 'err');
+    if (r.qc.pass || mode !== 'retry') return r;
+    ctx.log('QC: mengulang 1x otomatis dengan koreksi…', 'step');
+    const fix = ' QUALITY CONTROL: a previous attempt was REJECTED because the product did not match the real product photos' + (r.qc.issues.length ? ' (' + r.qc.issues.join('; ') + ')' : '') + '. Fix these differences and copy the product from the product photos exactly.';
+    try {
+      const r2 = await editOrGenerateOnce(ctx, prompt + fix, images, size, fallbackPrompt ? fallbackPrompt + fix : null, strict);
+      r2.qc = await qcCheck(ctx, r2.blob);
+      if (r2.qc) ctx.log('Ulang: ' + say(r2.qc), r2.qc.pass ? 'ok' : 'err');
+      const best = !r2.qc || r2.qc.score >= r.qc.score ? r2 : r;
+      if (best === r) ctx.log('Hasil pertama lebih mirip, itu yang dipakai.', 'step');
+      best.qc = best.qc || r.qc; best.qcRetried = true;
+      return best;
+    } catch (e) { ctx.log('Ulang otomatis gagal: ' + e.message.split('. Solusi')[0] + '. Memakai hasil pertama.', 'err'); return r; }
   }
 
   /* --- Pola 2 langkah: plan() menyusun rencana yang bisa kamu edit, make() membuat hasil dari rencana itu --- */
@@ -446,6 +490,59 @@
     }
   };
 
-  window.WORKFLOWS = [W1, W2, W3, W4];
+
+  /* ================= WORKFLOW 5: Tempel produk asli ================= */
+  // AI hanya membuat latar kosong. Produk = potongan foto aslimu, jadi bentuk, warna & logo 100% sama.
+  const W5 = {
+    id: 'composite',
+    title: 'Tempel produk asli',
+    desc: 'AI hanya membuat latar & suasananya, lalu foto produk aslimu ditempel di atasnya. Bentuk, warna dan logo dijamin sama persis.',
+    art: 'paste',
+    doneMsg: 'Latar siap. Atur produknya dengan penggeser, lalu tekan Simpan foto ini supaya masuk tab Hasil.',
+    estimate: (v) => ({ items: [{ cap: (v.refs || []).length ? 'edit' : 'image', n: +v.n || 1, unit: 'latar', q: v.quality }] }),
+    fields: [
+      { id: 'photo', type: 'photos', label: 'Foto produk (background polos, maks 4). Lebih rapi kalau pilih dari foto produk master', max: 4, required: true },
+      { id: 'bg', type: 'seg', label: 'Latar', options: [['putih', 'Putih polos'], ['abu', 'Studio abu'], ['kayu', 'Lantai kayu'], ['pantai', 'Pantai'], ['batu', 'Batu & air'], ['warna', 'Warna brand'], ['ref', 'Tiru foto contoh'], ['custom', 'Tulis sendiri']], value: 'kayu' },
+      { id: 'refs', type: 'photos', label: 'Foto contoh suasana (jika pilih "Tiru foto contoh")', max: 1 },
+      { id: 'custom', type: 'text', label: 'Latar tulis sendiri (jika pilih "Tulis sendiri")', placeholder: 'contoh: di atas handuk pantai bergaris biru, cahaya sore' },
+      { id: 'cam', type: 'seg', label: 'Sudut kamera latar (samakan dengan foto produkmu)', options: [['eye', 'Sejajar / sedikit dari atas'], ['high', 'Dari atas 45°'], ['top', 'Tegak lurus dari atas (flat lay)']], value: 'eye' },
+      { id: 'quality', type: 'seg', label: 'Kualitas latar (Gemini)', options: [['std', 'Standar'], ['pro', 'Pro, lebih detail']], value: 'std' },
+      { id: 'ratio', type: 'seg', label: 'Ukuran', options: [['1:1', '1:1 marketplace'], ['4:5', '4:5 feed'], ['9:16', '9:16 story']], value: '1:1' },
+      { id: 'n', type: 'seg', label: 'Jumlah latar', options: [['1', '1'], ['2', '2'], ['3', '3']], value: '1' },
+      { id: 'notes', type: 'textarea', label: 'Catatan latar (opsional)', placeholder: 'contoh: ada daun tropis di pojok, nuansa hangat' }
+    ],
+    async run(v, ctx) {
+      ctx.step('Menyiapkan potongan produk asli');
+      // Dari foto master: semua sisi bisa dipilih di penyusun. Foto unggahan baru: maks 4.
+      const src = v.catalog && v.catalog.all ? v.catalog.all : v.photo.map((p) => ({ blob: p.blob, cut: null }));
+      const cuts = [];
+      for (let i = 0; i < src.length; i++) {
+        if (src[i].cut) { cuts.push(src[i].cut); continue; }
+        try { cuts.push(await window.APP.cutout(src[i].blob)); }
+        catch (e) { ctx.log('Foto ' + (i + 1) + ' tidak bisa dipotong otomatis: ' + e.message, 'err'); }
+      }
+      const cutsSaved = src.map((x) => x.cut);
+      if (!cuts.length) throw new Error('produk belum bisa dipotong dari background. Buka tab Produk, ketuk ✂ di fotonya dan atur kepekaannya, atau foto ulang dengan background polos');
+      ctx.log(cuts.length + ' potongan siap' + (cutsSaved.some(Boolean) ? ' (dari foto master)' : ' (dipotong otomatis, cek tepinya)'), 'ok');
+      const cam = { eye: 'camera slightly above the surface, about 15-25 degrees, like a product shot on a table', high: 'camera looking down at about 45 degrees', top: 'camera pointing straight down (flat lay, top view)' }[v.cam];
+      const scene = v.bg === 'custom' ? (v.custom || BACKGROUNDS.kayu) : v.bg === 'ref' ? '' : BACKGROUNDS[v.bg];
+      const ref = v.bg === 'ref' && (v.refs || [])[0];
+      const prompt = (ref ? 'Recreate the setting, background, surface, lighting and mood of this photo as a NEW empty scene. Remove every product, shoe, sandal, person, text and logo. ' : 'Photorealistic empty product photography backdrop: ' + scene + '. ') +
+        'The scene must be EMPTY: absolutely no footwear, shoes, sandals, products, people, feet, hands, text or logos. ' +
+        'Leave a clear, flat, uncluttered surface in the lower-centre of the frame where a product will be placed later; keep props only near the edges. ' + cam + '. Soft natural light, realistic depth of field, ' + v.ratio + ' framing. ' +
+        (v.notes ? 'Seller notes (follow them): ' + v.notes : '');
+      const size = RATIOS[v.ratio], n = +v.n || 1;
+      const name = v.catalog ? v.catalog.name + ' ' + v.catalog.variant : 'produk';
+      for (let i = 0; i < n; i++) {
+        ctx.step('Membuat latar ' + (i + 1) + ' dari ' + n);
+        const r = ref
+          ? await AI.run('edit', { prompt, images: [ref.blob], w: size[0], h: size[1], quality: v.quality }, ctx.log)
+          : await AI.run('image', { prompt: prompt + (i ? ' Variation ' + (i + 1) + ': slightly different arrangement.' : ''), w: size[0], h: size[1], quality: v.quality }, ctx.log);
+        await ctx.addComposer(r.blob, cuts, W5.title + ' · ' + name, r, size);
+      }
+    }
+  };
+
+  window.WORKFLOWS = [W1, W5, W2, W3, W4];
   window.WF_RATIOS = RATIOS;
 })();
