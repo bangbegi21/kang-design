@@ -13,6 +13,9 @@ Tiap produk disimpan sekali: nama, deskripsi bentuk yang terkunci (bisa diisi ot
 ## Tempel produk asli
 Workflow yang menjamin produk 100% sama: AI hanya membuat latar kosong, lalu potongan foto produk asli ditempel di atasnya dan diatur di HP (ukuran, posisi, bayangan, kecerahan). Potongan dibuat di HP tanpa AI (tombol ✂ di foto master katalog, atau otomatis saat workflow jalan). Paling rapi dengan foto background polos yang kontras dengan produk.
 
+## QC otomatis
+Setiap gambar yang digambar ulang AI (marketplace, referensi, karosel, frame video) dibandingkan dengan foto produk master oleh AI pembaca foto. Hasil diberi tanda "QC lolos" atau peringatan beserta bedanya. Mode bawaan: kalau tidak lolos, diulang 1x otomatis dengan koreksi lalu diambil yang paling mirip. Bisa diubah ke "beri tanda saja" atau "mati" di Pengaturan → Opsi lanjutan.
+
 ## AI & cadangan otomatis
 Di Pengaturan → "AI utama untuk tiap tugas" kamu bisa memilih AI favorit per tugas. AI pilihanmu dicoba duluan, sisanya jadi cadangan.
 

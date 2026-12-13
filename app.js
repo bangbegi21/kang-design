@@ -403,6 +403,8 @@
       results.innerHTML = '';
       const ctx = makeCtx(logEl, results, wf);
       ctx.quality = v.quality; ctx.allowRecreate = allowRecreate; allowRecreate = false;
+      // Bahan QC: foto produk (master) dan deskripsinya.
+      ctx.qcRefs = (v.photo || []).slice(0, 3).map((p) => p.dataUrl); ctx.qcDesc = (plan.info && (plan.info.description_en || plan.info.description_id)) || '';
       try {
         await wf.make(v, plan, vals, ctx);
         ctx.log('Selesai! Hasil juga tersimpan di tab Hasil. Mau versi lain? Edit rencana lalu tekan lagi.', 'ok step');
@@ -431,8 +433,10 @@
       const el = document.createElement('div'); el.className = 'res';
       const media = kind === 'video' ? `<video src="${url}" controls playsinline loop></video>` : `<img src="${url}" alt="${esc(title)}">`;
       const note = meta && meta.faithful === false ? ' · ⚠ dibuat ulang dari deskripsi, cek kemiripan produk' : '';
+      const q = meta && meta.qc;
+      const qcTag = q ? `<div class="qc ${q.pass ? 'ok' : 'bad'}"><b>${q.pass ? '✓ QC lolos' : '⚠ QC: produk mungkin berbeda'} · kemiripan ${q.score}/100${meta.qcRetried ? ' · sudah diulang 1x' : ''}</b>${!q.pass && q.issues.length ? '<br>' + q.issues.map(esc).join('<br>') : ''}</div>` : '';
       const who = ((meta && meta.provider) || '') + (meta && meta.model ? ' · ' + meta.model : '');
-      el.innerHTML = media + `<div class="meta"><span>${esc(who)}${esc(note)}</span><div class="acts"><button class="btn sun" data-a="share">Simpan</button></div></div>`;
+      el.innerHTML = media + qcTag + `<div class="meta"><span>${esc(who)}${esc(note)}</span><div class="acts"><button class="btn sun" data-a="share">Simpan</button></div></div>`;
       el.querySelector('[data-a=share]').onclick = () => shareBlob(blob, title);
       return el;
     };
@@ -1036,6 +1040,8 @@
   }
   function bindOptions() {
     $('#o_paid').checked = S.allowPaid;
+    $('#o_qc').value = localStorage.getItem('kd_qc') || 'retry';
+    $('#o_qc').onchange = (e) => { try { localStorage.setItem('kd_qc', e.target.value); } catch (err) {} toast('Tersimpan'); };
     $('#o_paid').onchange = (e) => { S.allowPaid = e.target.checked; AI.save(); };
     $('#o_gem').value = S.gem; $('#o_groq').value = S.groq;
     $('#o_veo').value = S.veo;
@@ -1266,7 +1272,7 @@
   async function prepareBackup() {
     const st = bkState();
     const ls = {};
-    ['kd_settings', 'kd_brand', 'kd_budget', 'kd_lastprod'].forEach((k) => { const v = localStorage.getItem(k); if (v) ls[k] = v; });
+    ['kd_settings', 'kd_brand', 'kd_budget', 'kd_lastprod', 'kd_qc', 'kd_tidy'].forEach((k) => { const v = localStorage.getItem(k); if (v) ls[k] = v; });
     if (ls.kd_settings && !st.keys) { try { const o = JSON.parse(ls.kd_settings); o.keys = {}; ls.kd_settings = JSON.stringify(o); } catch (e) {} }
     const items = [];
     if (st.media) for (const it of await dbAll()) items.push({ kind: it.kind, title: it.title, wf: it.wf, created: it.created, data: await blobToDataURL(it.blob) });

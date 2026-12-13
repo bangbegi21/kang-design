@@ -65,7 +65,7 @@
 
   /* --- Edit pakai foto asli; kalau gagal, buat ulang dari deskripsi --- */
   // strict = foto katalog: kalau edit foto asli gagal, berhenti dan tanya dulu (tidak diam-diam membuat ulang produk dari teks).
-  async function editOrGenerate(ctx, prompt, images, size, fallbackPrompt, strict) {
+  async function editOrGenerateOnce(ctx, prompt, images, size, fallbackPrompt, strict) {
     const [w, h] = size;
     if (images && images.length) {
       try {
@@ -84,6 +84,50 @@
     }
     const r = await AI.run('image', { prompt: fallbackPrompt || prompt, w, h, quality: ctx.quality }, ctx.log);
     return Object.assign(r, { faithful: false });
+  }
+
+  /* --- QC otomatis: AI pembaca foto membandingkan produk di hasil dengan foto master ---
+     Mode (Pengaturan): off = tanpa cek, warn = cek & beri tanda, retry = cek, kalau tidak lolos ulang 1x lalu ambil yang terbaik.
+     Cek memakai AI "membaca foto" (Gemini gratis lebih dulu), jauh lebih murah dari membuat gambar. */
+  const qcMode = () => localStorage.getItem('kd_qc') || 'retry';
+  const toDataURL = (b) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
+  async function qcCheck(ctx, blob) {
+    const refs = (ctx.qcRefs || []).slice(0, 3);
+    if (!refs.length) return null;
+    try {
+      const r = await AI.run('vision', {
+        json: true, temperature: 0, images: refs.concat([await toDataURL(blob)]),
+        prompt: 'Quality control for product photos. Images 1-' + refs.length + ' are reference photos of the REAL product' + (ctx.qcDesc ? ' (' + ctx.qcDesc + ')' : '') + '. The LAST image is a generated marketing photo that must show exactly this product. ' +
+          'Compare ONLY the product itself; ignore background, people, clothing, lighting, camera angle and how many products are shown. Check: overall shape and proportions, colours of each part, number and position of straps, logo design and placement, sole thickness and outsole pattern, motifs and textures. ' +
+          'If the product is missing or hard to see, it fails. Be strict about logo and colour changes but tolerant of different viewing angles. ' +
+          'Answer JSON: {"score": 0-100 similarity of the product, "pass": true if score >= 75 and there is no clear design change, "issues": ["each difference, short, in Bahasa Indonesia"]}'
+      }, () => {});
+      const d = r.data || {};
+      const score = Math.max(0, Math.min(100, Math.round(+d.score || 0)));
+      return { score, pass: d.pass === true && score >= 75, issues: (d.issues || []).map(String).slice(0, 4), by: r.provider };
+    } catch (e) { ctx.log('QC dilewati: ' + e.message.split('. Solusi')[0], 'err'); return null; }
+  }
+  async function editOrGenerate(ctx, prompt, images, size, fallbackPrompt, strict) {
+    const mode = qcMode();
+    let r = await editOrGenerateOnce(ctx, prompt, images, size, fallbackPrompt, strict);
+    if (mode === 'off' || !(ctx.qcRefs || []).length) return r;
+    ctx.log('QC: membandingkan produk di hasil dengan foto master…');
+    r.qc = await qcCheck(ctx, r.blob);
+    if (!r.qc) return r;
+    const say = (q) => (q.pass ? '✓ QC lolos, kemiripan ' + q.score + '/100' : '⚠ QC tidak lolos, kemiripan ' + q.score + '/100' + (q.issues.length ? ': ' + q.issues.join('; ') : ''));
+    ctx.log(say(r.qc), r.qc.pass ? 'ok' : 'err');
+    if (r.qc.pass || mode !== 'retry') return r;
+    ctx.log('QC: mengulang 1x otomatis dengan koreksi…', 'step');
+    const fix = ' QUALITY CONTROL: a previous attempt was REJECTED because the product did not match the real product photos' + (r.qc.issues.length ? ' (' + r.qc.issues.join('; ') + ')' : '') + '. Fix these differences and copy the product from the product photos exactly.';
+    try {
+      const r2 = await editOrGenerateOnce(ctx, prompt + fix, images, size, fallbackPrompt ? fallbackPrompt + fix : null, strict);
+      r2.qc = await qcCheck(ctx, r2.blob);
+      if (r2.qc) ctx.log('Ulang: ' + say(r2.qc), r2.qc.pass ? 'ok' : 'err');
+      const best = !r2.qc || r2.qc.score >= r.qc.score ? r2 : r;
+      if (best === r) ctx.log('Hasil pertama lebih mirip, itu yang dipakai.', 'step');
+      best.qc = best.qc || r.qc; best.qcRetried = true;
+      return best;
+    } catch (e) { ctx.log('Ulang otomatis gagal: ' + e.message.split('. Solusi')[0] + '. Memakai hasil pertama.', 'err'); return r; }
   }
 
   /* --- Pola 2 langkah: plan() menyusun rencana yang bisa kamu edit, make() membuat hasil dari rencana itu --- */

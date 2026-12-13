@@ -113,6 +113,12 @@
 
     <h3>Opsi lanjutan</h3>
     <div class="form">
+      <label>Cek kemiripan produk otomatis (QC)<select id="o_qc">
+        <option value="retry">Cek, kalau tidak lolos ulang 1x otomatis (disarankan)</option>
+        <option value="warn">Cek & beri tanda saja, tanpa ulang</option>
+        <option value="off">Mati</option>
+      </select></label>
+      <small class="muted" style="margin-top:-8px">QC memakai AI pembaca foto (gratis dengan Gemini) untuk membandingkan produk di hasil dengan foto master. Ulang otomatis menambah biaya 1 gambar hanya saat hasil tidak lolos.</small>
       <label class="row"><input type="checkbox" id="o_paid"> Izinkan model berbayar Pollinations (pakai saldo pollen) bila model gratis gagal</label>
       <label>Model Gemini (urutan cadangan)<input id="o_gem" spellcheck="false"></label>
       <label>Model Groq (urutan cadangan)<input id="o_groq" spellcheck="false"></label>
