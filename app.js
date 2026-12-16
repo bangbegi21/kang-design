@@ -619,18 +619,41 @@
      tiap varian warna punya foto master & keterangan warnanya sendiri. Saat membuat konten,
      produk dipilih dari sini: fotonya dipakai sebagai acuan dan deskripsinya selalu ikut terkirim. */
   const uid = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  /* Foto produk disimpan sebagai data mentah (ArrayBuffer), bukan Blob. Di iPhone (WebKit), Blob yang dibaca dari
+     IndexedDB menunjuk ke file di disk yang DIHAPUS begitu data produk disimpan ulang, sehingga pratinjau foto lain
+     tiba-tiba hilang saat satu sisi baru difoto. Data mentah disalin ke memori dan tidak pernah rusak. */
+  async function packBlobs(x) {
+    if (x instanceof Blob) return { __blob: await x.arrayBuffer(), type: x.type };
+    if (Array.isArray(x)) return Promise.all(x.map(packBlobs));
+    if (x && typeof x === 'object' && Object.getPrototypeOf(x) === Object.prototype) {
+      const o = {}; for (const [k, v] of Object.entries(x)) o[k] = await packBlobs(v); return o;
+    }
+    return x;
+  }
+  async function unpackBlobs(x) {
+    if (x instanceof Blob) { try { return new Blob([await x.arrayBuffer()], { type: x.type }); } catch (e) { return null; } } // data lama (Blob)
+    if (x && x.__blob instanceof ArrayBuffer) return new Blob([x.__blob], { type: x.type || 'image/jpeg' });
+    if (Array.isArray(x)) return Promise.all(x.map(unpackBlobs));
+    if (x && typeof x === 'object' && Object.getPrototypeOf(x) === Object.prototype) {
+      const o = {}; for (const [k, v] of Object.entries(x)) o[k] = await unpackBlobs(v); return o;
+    }
+    return x;
+  }
   async function prodAll() {
     try {
       const d = await db();
-      return await new Promise((res) => {
+      const raw = await new Promise((res) => {
         const q = d.transaction('products').objectStore('products').getAll();
-        q.onsuccess = () => res(q.result.sort((a, b) => (b.updated || 0) - (a.updated || 0))); q.onerror = () => res([]);
+        q.onsuccess = () => res(q.result); q.onerror = () => res([]);
       });
+      const list = await Promise.all(raw.map(unpackBlobs));
+      return list.sort((a, b) => (b.updated || 0) - (a.updated || 0));
     } catch (e) { return []; }
   }
   async function prodPut(p) {
+    const data = await packBlobs(p);
     const d = await db();
-    await new Promise((res, rej) => { const tx = d.transaction('products', 'readwrite'); tx.objectStore('products').put(p); tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+    await new Promise((res, rej) => { const tx = d.transaction('products', 'readwrite'); tx.objectStore('products').put(data); tx.oncomplete = res; tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('penyimpanan dibatalkan')); });
   }
   async function prodDel(id) {
     const d = await db();
@@ -669,6 +692,7 @@
       if (v.fixed === undefined) v.fixed = true; // sudah dipakai di versi sebelumnya, jadi tetap bisa dipilih
     }
     delete v.photos; delete v.cuts; delete v.cutTol;
+    Object.keys(v.slots).forEach((k) => { const sl = v.slots[k]; if (!sl || !sl.raw) delete v.slots[k]; else { if (!sl.clean && sl.use !== 'raw') sl.use = 'raw'; } }); // foto rusak dibuang
     // Tanda "AI merapikan…" yang tersimpan saat app tertutup/dimuat ulang di tengah proses: proses itu sudah hilang,
     // jadi dilepas supaya foto bisa dibuka dan dirapikan ulang (dulu macet selamanya).
     Object.entries(v.slots).forEach(([k, sl]) => {
