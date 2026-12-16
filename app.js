@@ -568,8 +568,8 @@
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = f.name;
     document.body.appendChild(a); a.click(); a.remove();
   }
-  async function shareMany(items) {
-    const files = items.map((it, i) => fileFor(it.blob, 'slide', i));
+  async function shareMany(items, title) {
+    const files = items.map((it, i) => (it.name ? fileFor(it.blob, it.name) : fileFor(it.blob, title || 'slide', i)));
     if (navigator.canShare && navigator.canShare({ files })) {
       try { await navigator.share({ files }); return; } catch (e) { if (e.name === 'AbortError') return; }
     }
@@ -773,12 +773,14 @@
         const badge = !sl ? '' : sl.busy ? `<span class="sb">${sl.queued ? 'Antre…' : 'AI merapikan…'}</span>` : sl.err ? '<span class="sb bad">Gagal</span>' : sl.use === 'raw' || !sl.clean ? '<span class="sb">Foto asli</span>' : '<span class="sb ok">Background putih</span>';
         return `<button type="button" class="slot${img ? ' has' : ''}" data-side="${k}" ${v.fixed && !img ? 'disabled' : ''}>${img ? `<img src="${objUrl(img)}" alt="">` : '<span class="plus">+</span>'}${sl && sl.busy ? '<span class="spin"></span>' : ''}<b>${lab}</b>${badge}</button>`;
       }).join('');
+      const nPh = SIDES.filter(([k]) => v.slots[k]).length;
       return `<div class="var${v.fixed ? ' fixed' : ''}" data-vi="${i}"><div class="var-h"><input data-vk="name" placeholder="Nama warna, contoh: Hitam" ${v.fixed ? 'disabled' : ''}>` +
         (ed.variants.length > 1 && !v.fixed ? `<button class="btn ghost" type="button" data-pe="delvar">Hapus</button>` : '') + `</div>` +
         `<div class="slots">${tiles}</div>` +
         `<label>Warna & detail varian ini<textarea data-vk="color_id" rows="2" placeholder="contoh: tali hitam doff, sol atas hitam, sol bawah abu tua, logo putih"></textarea></label>` +
         `<div class="fixbar">${v.fixed ? '<span class="fixchip">✓ Fix · dipakai semua menu</span><button class="btn ghost" type="button" data-pe="unfix">Buka lagi untuk diulang</button>'
-          : `<span class="muted">${have}/6 sisi terisi</span><button class="btn sun" type="button" data-pe="fix">Tandai Fix</button>`}</div></div>`;
+          : `<span class="muted">${have}/6 sisi terisi</span><button class="btn sun" type="button" data-pe="fix">Tandai Fix</button>`}</div>` +
+        (nPh ? `<button class="btn ghost savall" type="button" data-pe="saveall">⬇ Simpan semua foto varian ini ke HP</button>` : '') + `</div>`;
     }).join('');
     wrap.querySelectorAll('[data-vi]').forEach((card) => {
       const v = ed.variants[+card.dataset.vi];
@@ -865,6 +867,7 @@
       m.innerHTML = `<div class="viewer-in"><b>${esc(sideName(k))} · ${esc(v.name || '')}</b>
         <div class="pair">${sl.clean ? `<figure class="${sl.use !== 'raw' ? 'on' : ''}"><img src="${u(sl.clean)}" alt=""><figcaption>Hasil AI${sl.by ? ' · ' + esc(sl.by) : ''}</figcaption></figure>` : ''}<figure class="${sl.use === 'raw' || !sl.clean ? 'on' : ''}"><img src="${u(sl.raw)}" alt=""><figcaption>Foto asli</figcaption></figure></div>
         ${sl.err ? `<small class="bad">Terakhir gagal: ${esc(sl.err)}</small>` : ''}
+        <div class="viewer-actions">${sl.clean ? '<button class="btn sun" type="button" data-s="saveclean">Simpan hasil AI ke HP</button>' : ''}<button class="btn ${sl.clean ? 'ghost' : 'sun'}" type="button" data-s="saveraw">Simpan foto asli ke HP</button></div>
         ${v.fixed ? '<small class="cmsg">Varian ini sudah Fix. Buka lagi dulu kalau mau mengulang.</small><div class="viewer-actions"><button class="btn ghost" type="button" data-s="close">Tutup</button></div>' : `<div class="viewer-actions">
         <button class="btn" type="button" data-s="redo">${sl.clean ? 'Ulangi dengan AI' : 'Rapikan dengan AI'} (${cost})</button>
         ${sl.clean ? `<button class="btn ghost" type="button" data-s="toggle">${sl.use === 'raw' ? 'Pakai hasil AI' : 'Pakai foto asli saja'}</button>` : ''}
@@ -877,6 +880,9 @@
     m.addEventListener('click', (e) => {
       const b = e.target.closest('[data-s]'); if (!b) return;
       const a = b.dataset.s;
+      const fname = (ed && ed.name ? ed.name + ' ' : '') + (v.name || '') + ' ' + k;
+      if (a === 'saveclean') { shareBlob(sl.clean, fname + ' ai'); return; }
+      if (a === 'saveraw') { shareBlob(sl.raw, fname + ' asli'); return; }
       if (a === 'redo') { close(); tidy(v, k); }
       else if (a === 'toggle') { sl.use = sl.use === 'raw' ? 'clean' : 'raw'; sl.cut = null; renderVars(); autosave(); urls2.forEach(URL.revokeObjectURL); draw(); }
       else if (a === 'retake') { close(); pickFile((f) => setRaw(v, k, f)); }
@@ -913,6 +919,14 @@
       if (miss.length && !b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Ketuk lagi: ' + miss.map(sideName).join(', ') + ' belum ada'; setTimeout(() => { delete b.dataset.arm; b.textContent = 'Tandai Fix'; }, 4000); return; }
       v.name = (v.name || '').trim() || 'Warna ' + (+card.dataset.vi + 1);
       v.fixed = true; v.fixedAt = Date.now(); renderVars(); autosave(); toast('Varian ' + v.name + ' Fix, siap dipakai semua menu');
+    }
+    else if (a === 'saveall') {
+      // Backup offline: semua foto yang dipakai (hasil AI kalau dipilih, kalau tidak foto asli) + foto aslinya.
+      const items = [];
+      const base = (ed.name || 'produk') + ' ' + (v.name || 'varian');
+      SIDES.forEach(([k]) => { const sl = v.slots[k]; if (!sl) return; const img = slotImg(sl); items.push({ blob: img, name: base + ' ' + k + (img !== sl.raw ? ' ai' : ' asli') }); if (img !== sl.raw) items.push({ blob: sl.raw, name: base + ' ' + k + ' asli' }); });
+      if (!items.length) { toast('Belum ada foto'); return; }
+      await shareMany(items, base);
     }
     else if (a === 'unfix') { v.fixed = false; renderVars(); autosave(); }
     else if (a === 'ai') {
