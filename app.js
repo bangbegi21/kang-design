@@ -75,13 +75,24 @@
   }
 
   /* ---------- Foto: perkecil sebelum dikirim ---------- */
+  // Foto kamera iPhone besar (12 MP+). Kalau createImageBitmap gagal (mis. format HEIC di iOS lama), dibaca lewat <img>.
+  async function decodeImg(file) {
+    try { return await createImageBitmap(file); } catch (e) {
+      const u = URL.createObjectURL(file);
+      try {
+        const im = new Image(); im.src = u; await im.decode();
+        return { width: im.naturalWidth, height: im.naturalHeight, img: im, close: () => {} };
+      } finally { setTimeout(() => URL.revokeObjectURL(u), 0); }
+    }
+  }
   async function prepPhoto(file, maxSide) {
-    const bmp = await createImageBitmap(file);
+    const bmp = await decodeImg(file);
     const k = Math.min(1, (maxSide || 1024) / Math.max(bmp.width, bmp.height));
     const c = document.createElement('canvas');
     c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
     const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
-    g.drawImage(bmp, 0, 0, c.width, c.height);
+    g.drawImage(bmp.img || bmp, 0, 0, c.width, c.height);
+    if (bmp.close) bmp.close(); // lepaskan memori foto besar segera
     const dataUrl = c.toDataURL('image/jpeg', 0.86);
     const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.86));
     return { blob, dataUrl };
@@ -648,6 +659,7 @@
   ];
   const MAIN_SIDES = SIDES.slice(0, 6).map((s) => s[0]);
   const USE_ORDER = ['depan', 'serong', 'kanan', 'atas', 'kiri', 'belakang', 'bawah']; // urutan foto yang dikirim ke AI (maks 4)
+  const tidyLive = new Set(); // sisi yang sedang/akan dirapikan AI di sesi ini (id varian + ':' + sisi)
   const slotImg = (sl) => sl && (sl.use === 'raw' ? sl.raw : sl.clean || sl.raw);
   // Varian lama (v17) masih menyimpan daftar foto tanpa sisi: dipindah ke slot berurutan, memakai foto asli.
   function migrate(v) {
@@ -657,6 +669,11 @@
       if (v.fixed === undefined) v.fixed = true; // sudah dipakai di versi sebelumnya, jadi tetap bisa dipilih
     }
     delete v.photos; delete v.cuts; delete v.cutTol;
+    // Tanda "AI merapikan…" yang tersimpan saat app tertutup/dimuat ulang di tengah proses: proses itu sudah hilang,
+    // jadi dilepas supaya foto bisa dibuka dan dirapikan ulang (dulu macet selamanya).
+    Object.entries(v.slots).forEach(([k, sl]) => {
+      if (sl && sl.busy && !tidyLive.has(v.id + ':' + k)) { sl.busy = false; sl.queued = false; sl.err = sl.err || 'Proses AI terputus (app sempat tertutup). Ketuk Rapikan dengan AI untuk mengulang.'; }
+    });
     return v;
   }
   // Ubah semua gambar di slot (asli, hasil AI, potongan) dengan fungsi f: Blob → teks untuk backup, atau sebaliknya.
@@ -703,10 +720,19 @@
   function autosave() {
     clearTimeout(saveT);
     saveT = setTimeout(async () => {
-      if (!ed) return;
-      ed.updated = Date.now();
-      try { await prodPut(ed); $('#peSaved').textContent = 'Tersimpan otomatis'; } catch (err) { $('#peSaved').textContent = 'Gagal menyimpan: ' + err.message; }
+      await saveNow();
     }, 400);
+  }
+  async function saveNow() {
+    clearTimeout(saveT);
+    if (!ed) return false;
+    ed.updated = Date.now();
+    const out = $('#peSaved');
+    try { await prodPut(ed); if (out) out.textContent = 'Tersimpan otomatis'; return true; }
+    catch (err) {
+      const m = (err && (err.message || err.name)) || 'penyimpanan HP penuh / ditolak';
+      if (out) out.textContent = 'Gagal menyimpan: ' + m; toast('Foto gagal disimpan: ' + m); return false;
+    }
   }
   function openProduct(p) {
     const isNew = !p;
@@ -744,7 +770,7 @@
       const have = MAIN_SIDES.filter((k) => slotImg(v.slots[k])).length;
       const tiles = SIDES.map(([k, lab]) => {
         const sl = v.slots[k], img = slotImg(sl);
-        const badge = !sl ? '' : sl.busy ? '<span class="sb">AI merapikan…</span>' : sl.err ? '<span class="sb bad">Gagal</span>' : sl.use === 'raw' || !sl.clean ? '<span class="sb">Foto asli</span>' : '<span class="sb ok">Background putih</span>';
+        const badge = !sl ? '' : sl.busy ? `<span class="sb">${sl.queued ? 'Antre…' : 'AI merapikan…'}</span>` : sl.err ? '<span class="sb bad">Gagal</span>' : sl.use === 'raw' || !sl.clean ? '<span class="sb">Foto asli</span>' : '<span class="sb ok">Background putih</span>';
         return `<button type="button" class="slot${img ? ' has' : ''}" data-side="${k}" ${v.fixed && !img ? 'disabled' : ''}>${img ? `<img src="${objUrl(img)}" alt="">` : '<span class="plus">+</span>'}${sl && sl.busy ? '<span class="spin"></span>' : ''}<b>${lab}</b>${badge}</button>`;
       }).join('');
       return `<div class="var${v.fixed ? ' fixed' : ''}" data-vi="${i}"><div class="var-h"><input data-vk="name" placeholder="Nama warna, contoh: Hitam" ${v.fixed ? 'disabled' : ''}>` +
@@ -760,36 +786,72 @@
     });
   }
   // Pilih foto untuk satu sisi (input file dibuat saat diketuk supaya iPhone langsung membuka kamera/galeri).
+  // Input harus menempel di halaman: di iPhone, input yang tidak ada di halaman bisa dibuang browser saat kamera terbuka,
+  // sehingga foto yang baru diambil tidak pernah sampai ke app.
+  let pickInp = null, pickCb = null;
   function pickFile(cb) {
-    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
-    inp.onchange = () => { if (inp.files[0]) cb(inp.files[0]); };
-    inp.click();
+    if (!pickInp) {
+      pickInp = document.createElement('input'); pickInp.type = 'file'; pickInp.accept = 'image/*';
+      pickInp.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0';
+      pickInp.setAttribute('aria-hidden', 'true'); pickInp.tabIndex = -1;
+      document.body.appendChild(pickInp);
+      pickInp.addEventListener('change', () => {
+        const f = pickInp.files && pickInp.files[0], fn = pickCb;
+        pickCb = null; if (f && fn) fn(f);
+        pickInp.value = ''; // supaya foto yang sama bisa dipilih lagi
+      });
+    }
+    pickCb = cb; pickInp.value = ''; pickInp.click();
   }
   async function setRaw(v, k, file) {
     let raw;
     try { raw = (await prepPhoto(file, 1280)).blob; } catch (err) { toast('Foto tidak bisa dibaca, coba foto lain'); return; }
     v.slots[k] = { raw, clean: null, use: 'raw', cut: null };
-    renderVars(); autosave();
+    renderVars();
+    await saveNow(); // foto asli langsung disimpan sebelum AI mulai
     if ($('#peAuto') && $('#peAuto').checked) tidy(v, k);
   }
   // AI merapikan satu foto jadi foto studio background putih. Produk tidak boleh berubah sedikit pun.
-  async function tidy(v, k) {
+  // Dikerjakan satu per satu (antrean): dulu semua sisi dikirim bersamaan, sehingga sisi ke-4/5 (Atas, Bawah)
+  // kena batas kuota per menit dan gagal / AI-nya dijeda.
+  const tidyQ = []; let tidyRunning = false;
+  function tidy(v, k) {
     const sl = v.slots[k]; if (!sl || sl.busy) return;
+    sl.busy = true; sl.queued = true; sl.err = ''; busy++; tidyLive.add(v.id + ':' + k);
+    const notes = ((ed && ed.notes) || '').trim();
+    renderVars();
+    tidyQ.push([v, k, sl, notes]); pumpTidy();
+  }
+  async function pumpTidy() {
+    if (tidyRunning) return;
+    const job = tidyQ.shift(); if (!job) return;
+    tidyRunning = true;
+    try { await tidyOne(...job); } catch (e) {} finally { tidyRunning = false; pumpTidy(); }
+  }
+  async function tidyOne(v, k, sl, notes) {
     const view = (SIDES.find((s) => s[0] === k) || [])[2] || 'product view';
-    sl.busy = true; sl.err = ''; busy++; renderVars();
+    const onEd = () => ed && ed.variants.find((y) => y.id === v.id);
+    sl.queued = false; if (onEd()) renderVars();
     try {
       const r = await AI.run('edit', {
         images: [sl.raw], w: 1024, h: 1024, quality: 'std',
         prompt: 'This is a seller\'s photo of a footwear product, ' + view + '. Turn it into a clean professional e-commerce MASTER photo of EXACTLY this product: pure seamless white background (#FFFFFF), soft even studio lighting, a subtle natural contact shadow, product centred and fully visible with some margin, same viewing angle (' + view + '). ' +
           'Keep the product 100% identical: shape, proportions, colours, logo and its placement, straps, sole thickness and outsole pattern, materials, texture and stitching. ' +
           'Only remove the background, clutter, hands and reflections, and correct lighting, white balance and sharpness. Do not redesign, add or remove any part. No text, no watermark, no extra objects.' +
-          ((ed.notes || '').trim() ? ' Must stay visible/unchanged: ' + ed.notes.trim() : '')
+          (k === 'bawah' ? ' This is the underside: show the outsole facing the camera exactly as photographed, keep every tread line and any printed text/logo on the sole.' : '') +
+          (k === 'atas' ? ' This is a top-down view: keep the footbed/insole and straps exactly as photographed.' : '') +
+          (notes ? ' Must stay visible/unchanged: ' + notes : '')
       }, () => {});
       sl.clean = r.blob; sl.use = 'clean'; sl.cut = null; sl.by = r.provider;
     } catch (err) { sl.err = err.message; toast('Merapikan foto ' + sideName(k) + ' gagal: ' + err.message.split('. Solusi')[0]); }
-    sl.busy = false; busy--;
-    if (ed && ed.variants.includes(v)) { renderVars(); autosave(); }
-    else { const p = (await prodAll()).find((x) => x.variants.some((y) => y.id === v.id)); if (p) { p.variants = p.variants.map((y) => (y.id === v.id ? v : y)); await prodPut(p); } }
+    sl.busy = false; sl.queued = false; busy--; tidyLive.delete(v.id + ':' + k);
+    const tv = onEd();
+    if (tv) { if (tv !== v) tv.slots[k] = sl; renderVars(); await saveNow(); }
+    else {
+      // Editor sudah ditutup: hanya sisi ini yang diperbarui di penyimpanan, data lain tidak ditimpa.
+      const p = (await prodAll()).find((x) => (x.variants || []).some((y) => y.id === v.id));
+      if (p) { p.variants.forEach((y) => { if (y.id === v.id) { y.slots = y.slots || {}; y.slots[k] = sl; } }); try { await prodPut(p); } catch (e) { toast('Hasil AI gagal disimpan'); } }
+    }
   }
   // Lembar satu sisi: lihat hasil, bandingkan dengan asli, ulangi, ganti, potong background.
   function openSlot(v, k) {
@@ -840,7 +902,10 @@
       clearTimeout(saveT); ed.updated = Date.now(); await prodPut(ed); ed = null; renderProducts(); window.scrollTo(0, 0);
     }
     else if (a === 'addvar') { ed.variants.push(newVar()); renderVars(); autosave(); setTimeout(() => { const l = $('#peVars').lastElementChild; l && l.querySelector('input').focus(); }, 30); }
-    else if (a === 'delvar') { ed.variants.splice(+card.dataset.vi, 1); renderVars(); autosave(); }
+    else if (a === 'delvar') {
+      if (Object.values(v.slots).some((x) => x && x.busy)) { toast('Tunggu AI selesai merapikan foto varian ini'); return; }
+      ed.variants.splice(+card.dataset.vi, 1); renderVars(); autosave();
+    }
     else if (a === 'fix') {
       if (!slotImg(v.slots.depan)) { toast('Isi minimal foto Depan dulu'); return; }
       if (MAIN_SIDES.some((k) => v.slots[k] && v.slots[k].busy)) { toast('Tunggu AI selesai merapikan foto'); return; }

@@ -346,15 +346,21 @@
     const parts = [];
     for (const b of (o.images || [])) parts.push({ inline_data: { mime_type: b.type || 'image/jpeg', data: await blobToB64(b) } });
     parts.push({ text: o.prompt });
+    const call = async (model, mods) => {
+      const body = { contents: [{ role: 'user', parts }], generationConfig: { responseModalities: mods, imageConfig: { aspectRatio: aspectOf(o.w, o.h) } } };
+      const r = await http('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': S.keys.gemini }, body: JSON.stringify(body)
+      }, 180000);
+      const j = await r.json();
+      const img = (j.candidates?.[0]?.content?.parts || []).map((p) => p.inlineData || p.inline_data).find((x) => x && x.data);
+      trackGemini(model, j.usageMetadata, !!img);
+      return img;
+    };
     for (const model of models) {
-      const body = { contents: [{ role: 'user', parts }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: aspectOf(o.w, o.h) } } };
       try {
-        const r = await http('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
-          method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': S.keys.gemini }, body: JSON.stringify(body)
-        }, 180000);
-        const j = await r.json();
-        const img = (j.candidates?.[0]?.content?.parts || []).map((p) => p.inlineData || p.inline_data).find((x) => x && x.data);
-        trackGemini(model, j.usageMetadata, !!img);
+        let img = await call(model, ['TEXT', 'IMAGE']);
+        // Kadang Gemini hanya membalas teks (sering pada foto sol / tampak atas). Coba sekali lagi dengan mode gambar saja.
+        if (!img) { (o.log || (() => {}))('… Gemini hanya membalas teks, mencoba lagi'); img = await call(model, ['IMAGE']); }
         if (!img) throw new AIError('Gemini tidak mengirim gambar (mungkin terfilter)');
         return { blob: b64ToBlob(img.data, img.mimeType || img.mime_type || 'image/png'), model };
       } catch (e) {
