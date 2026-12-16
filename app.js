@@ -30,13 +30,14 @@
   }
 
   /* ---------- Navigasi ---------- */
-  const VIEWS = ['home', 'run', 'products', 'results', 'settings'];
+  const VIEWS = ['home', 'run', 'products', 'chat', 'results', 'settings'];
   function go(name) {
     if (!VIEWS.includes(name)) name = 'home';
     VIEWS.forEach((v) => { $('#v-' + v).hidden = v !== name; });
     document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.go === name || (name === 'run' && b.dataset.go === 'home')));
     if (name === 'results') renderGallery();
     if (name === 'products') renderProducts();
+    if (name === 'chat') renderChat();
     if (name === 'home') updateSetupNote();
     window.scrollTo(0, 0);
     if (name !== 'run' && location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
@@ -70,7 +71,7 @@
   }
   function updateSetupNote() {
     $('#setupNote').hidden = Object.values(S.keys).some(Boolean);
-    const n = ['gemini', 'claude', 'openai', 'groq', 'poll', 'hf'].filter((k) => S.keys[k]).length;
+    const n = ['gemini', 'geminiFree', 'claude', 'openai', 'groq', 'poll', 'hf'].filter((k) => S.keys[k]).length;
     $('#statusChip').textContent = n ? n + ' AI aktif' : 'Isi API key';
   }
 
@@ -1104,10 +1105,11 @@
   /* ---------- Pengaturan API key ---------- */
   const KEYS = [
     { k: 'gemini', name: 'Google Gemini', what: 'Teks & membaca foto: Gratis. Membuat/mengedit gambar (Nano Banana): Berbayar, perlu billing aktif di AI Studio (±Rp550 per gambar).', url: 'https://aistudio.google.com/apikey', how: 'Masuk dengan akun Google → Create API key.' },
+    { k: 'geminiFree', name: 'Gemini gratis (khusus Tanya AI)', what: 'Gratis, khusus untuk obrolan Tanya AI supaya tidak memotong saldo Gemini-mu. WAJIB dibuat di project Google baru yang TIDAK disambungkan ke billing. Termasuk pencarian Google untuk tren (kuota gratis harian terbatas).', url: 'https://aistudio.google.com/apikey', how: 'AI Studio → Create API key → pilih "Create project" (project baru, jangan pilih project yang sudah ada billing-nya). Jangan aktifkan billing di project ini.' },
     { k: 'claude', name: 'Claude (Anthropic)', what: 'Menulis skrip, caption & membaca foto. Berbayar per pemakaian (isi saldo minimal di Console).', url: 'https://platform.claude.com/settings/keys', how: 'Daftar di Claude Console → isi saldo → Create Key. Ini terpisah dari langganan claude.ai.' },
     { k: 'openai', name: 'ChatGPT (OpenAI)', what: 'Menulis skrip, caption & membaca foto. Berbayar per pemakaian.', url: 'https://platform.openai.com/api-keys', how: 'Daftar di OpenAI Platform → isi saldo → Create new secret key. Terpisah dari langganan ChatGPT Plus.' },
     { k: 'poll', name: 'Pollinations', what: 'Gratis: gambar Flux/Z-Image, edit, video eksperimen. Berbayar (saldo pollen): Gemini Nano Banana tanpa perlu billing Google.', url: 'https://enter.pollinations.ai', how: 'Masuk dengan GitHub/Google → buat key (pk_ atau sk_).' },
-    { k: 'groq', name: 'Groq', what: 'Cadangan untuk menulis & membaca foto, sangat cepat. Gratis.', url: 'https://console.groq.com/keys', how: 'Daftar → Create API Key.' },
+    { k: 'groq', name: 'Groq', what: 'Gratis. Cadangan untuk menulis & membaca foto, sangat cepat. Di Tanya AI dipakai sebagai "ChatGPT gratis": model gpt-oss buatan OpenAI, bisa cari di web.', url: 'https://console.groq.com/keys', how: 'Daftar → Create API Key.' },
     { k: 'hf', name: 'Hugging Face', what: 'Cadangan membuat gambar. Kuota gratis kecil per bulan.', url: 'https://huggingface.co/settings/tokens', how: 'Daftar → New token (Read) → centang "Make calls to Inference Providers".' }
   ];
   function renderKeys() {
@@ -1364,6 +1366,192 @@
     return new Blob(chunks, { type: (mime || 'video/webm').split(';')[0] });
   }
 
+  /* ---------- Tanya AI ----------
+     Obrolan gratis: AI diberi ringkasan data app (profil brand, katalog produk & varian, daftar hasil)
+     supaya jawabannya spesifik ke produkmu. Untuk tren, AI mencari di Google/web dan menyertakan sumbernya.
+     Riwayat obrolan disimpan di HP (localStorage kd_chat) dan ikut di file backup. */
+  const CHAT_KEY = 'kd_chat';
+  const chatLoad = () => { try { return JSON.parse(localStorage.getItem(CHAT_KEY) || '[]'); } catch (e) { return []; } };
+  function chatStore(list) {
+    list = list.slice(-150);
+    // Gambar kecil hanya disimpan untuk 20 pesan terakhir supaya penyimpanan tidak penuh.
+    list.forEach((m, i) => { if (i < list.length - 20) delete m.thumb; });
+    for (let n = 0; n < 5; n++) {
+      try { localStorage.setItem(CHAT_KEY, JSON.stringify(list)); return; }
+      catch (e) { list = list.slice(Math.floor(list.length / 3)); list.forEach((m) => delete m.thumb); }
+    }
+  }
+  let chatMsgs = chatLoad(), chatBusy = false, chatImg = null; // chatImg = { dataUrl, thumb }
+  const WF_NAME = () => Object.fromEntries((window.WORKFLOWS || []).map((w) => [w.id, w.title]));
+  const SEARCH_RE = /tren|trend|viral|terbaru|terkini|minggu ini|bulan ini|tahun ini|sekarang|lagi ram[ea]i|hits|kekinian|update|berita|instagram|tiktok|youtube|reels|kompetitor|pesaing|harga pasar|musim|lebaran|ramadhan|natal|tahun baru|20\d\d/i;
+
+  async function chatContext() {
+    const b = brand();
+    const L = [];
+    const today = new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    L.push('Hari ini: ' + today + '.');
+    const bf = [['Nama brand', b.name], ['Produk utama', b.product], ['Target pembeli', b.target], ['Gaya visual', b.style], ['Warna brand', b.colors], ['Gaya bahasa', b.tone]].filter((x) => x[1]);
+    L.push('PROFIL BRAND: ' + (bf.length ? bf.map((x) => x[0] + ': ' + x[1]).join('; ') : 'belum diisi (sarankan mengisinya di Pengaturan).'));
+    const prods = await prodAll();
+    if (prods.length) {
+      L.push('KATALOG PRODUK (' + prods.length + '):');
+      prods.slice(0, 25).forEach((p) => {
+        const vs = (p.variants || []).map((v) => {
+          const n = Object.keys(v.slots || {}).length || (v.photos || []).length;
+          return (v.name || 'tanpa nama') + (v.color_id ? ' (' + v.color_id.trim().slice(0, 80) + ')' : '') + (v.fixed ? ', Fix' : ', belum Fix') + ', ' + n + ' foto';
+        });
+        L.push('- ' + (p.name || 'Produk') + (p.type ? ' [' + p.type + ']' : '') + ': ' + (p.shape_id || '').trim().slice(0, 300) + (p.notes ? ' Catatan: ' + p.notes.trim().slice(0, 150) : '') + (vs.length ? ' | Varian: ' + vs.join('; ') : ''));
+      });
+    } else L.push('KATALOG PRODUK: belum ada produk di Foto produk master.');
+    const items = await dbAll();
+    if (items.length) {
+      const names = WF_NAME(), per = {};
+      items.forEach((it) => { const k = names[it.wf] || it.wf || 'lainnya'; per[k] = (per[k] || 0) + 1; });
+      L.push('HASIL DESAIN TERSIMPAN (' + items.length + '): ' + Object.entries(per).map(([k, n]) => k + ' ' + n).join(', ') + '.');
+      L.push('Hasil terbaru: ' + items.slice(0, 15).map((it) => (it.title || it.kind) + ' (' + (names[it.wf] || it.wf || '-') + ', ' + new Date(it.created).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }) + ')').join('; ') + '.');
+    } else L.push('HASIL DESAIN TERSIMPAN: belum ada.');
+    L.push('Menu di app Kang Design: Foto produk master; ' + (window.WORKFLOWS || []).map((w) => w.title).join('; ') + '.');
+    return L.join('\n');
+  }
+  const CHAT_RULES = 'Kamu "Tanya AI" di app Kang Design: teman sharing dan konsultan konten untuk pemilik brand sandal (fashion alas kaki) di Indonesia. ' +
+    'Bahasa: Indonesia santai, akrab, to the point, seperti teman yang paham marketing & desain. Jawab ringkas dulu, detail kalau diminta. ' +
+    'Pakai data brand, katalog produk, dan hasil desain di bawah supaya saranmu spesifik (sebut nama produk/varian yang cocok). ' +
+    'Untuk ide karosel: beri hook slide 1, isi tiap slide (teks singkat + arahan visual), CTA, caption, dan hashtag; sarankan menu app yang bisa dipakai untuk membuatnya. ' +
+    'Kalau diberi foto desain, nilai dengan jujur: yang sudah bagus, yang perlu diperbaiki, dan saran konkret. ' +
+    'Soal tren: kalau ada hasil pencarian, rangkum yang relevan untuk sandal/alas kaki di Indonesia, sebut tanggal/waktunya, dan jangan mengarang angka, nama akun, atau tren. ' +
+    'Kalau tidak sedang mencari di internet, katakan bahwa info tren itu dari pengetahuan umum dan bisa sudah lewat. ' +
+    'Jangan pakai tabel. Boleh pakai **tebal** dan daftar berpoin.';
+
+  // Teks AI → HTML aman: hanya tebal, judul kecil, daftar, dan tautan https.
+  function md(t) {
+    const link = (s) => s.replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g, (m, a, u) => '<a href="' + u + '" target="_blank" rel="noopener">' + a + '</a>')
+      .replace(/(^|[\s(])(https:\/\/[^\s<)]+)/g, (m, p, u) => p + '<a href="' + u + '" target="_blank" rel="noopener">' + u.replace(/^https:\/\/(www\.)?/, '').slice(0, 40) + '</a>');
+    const inline = (s) => link(esc(s)).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|\W)\*([^*\s][^*]*)\*(?=\W|$)/g, '$1<i>$2</i>');
+    let html = '', inList = false;
+    String(t || '').replace(/\r/g, '').split('\n').forEach((line) => {
+      const li = /^\s*(?:[-*•]|\d+[.)])\s+(.*)$/.exec(line);
+      if (li) {
+        if (!inList) { html += '<ul>'; inList = true; }
+        const num = /^\s*(\d+)[.)]/.exec(line);
+        html += '<li' + (num ? ' data-n="' + num[1] + '." class="num"' : '') + '>' + inline(li[1]) + '</li>';
+        return;
+      }
+      if (inList) { html += '</ul>'; inList = false; }
+      const h = /^\s*#{1,4}\s+(.*)$/.exec(line);
+      if (h) html += '<p class="h">' + inline(h[1]) + '</p>';
+      else if (line.trim()) html += '<p>' + inline(line) + '</p>';
+    });
+    if (inList) html += '</ul>';
+    return html;
+  }
+  function chatBubble(m) {
+    const src = (m.sources || []).length ? '<div class="chat-src"><b>Sumber:</b>' + m.sources.slice(0, 8).map((s, i) => '<a href="' + esc(s.url) + '" target="_blank" rel="noopener">' + (i + 1) + '. ' + esc(String(s.title).slice(0, 60)) + '</a>').join('') + '</div>' : '';
+    const meta = m.role === 'assistant' && m.provider ? '<small class="chat-meta">' + esc(m.provider) + (m.searched ? ' · cari internet' : '') + (m.paid ? ' · berbayar' : /gratis/.test(m.provider) ? '' : ' · gratis') + '</small>' : '';
+    const img = m.thumb ? '<img src="' + esc(m.thumb) + '" alt="foto terlampir">' : (m.hadImg ? '<small class="muted">[foto]</small>' : '');
+    return '<div class="msg ' + (m.role === 'user' ? 'me' : 'ai') + (m.err ? ' err' : '') + '">' + img + (m.role === 'user' ? '<p>' + esc(m.text).replace(/\n/g, '<br>') + '</p>' : md(m.text)) + src + meta + '</div>';
+  }
+  async function chatQuickChips() {
+    const box = $('#chatQuick');
+    if (chatMsgs.length) { box.innerHTML = ''; return; }
+    const b = brand();
+    const seg = (b.product || 'sandal').split(',')[0].trim();
+    const fix = (await prodAll()).find((p) => (p.variants || []).some((v) => v.fixed));
+    const chips = [
+      ['Tren ' + seg + ' yang lagi ramai minggu ini apa saja?', ''],
+      [fix ? 'Ide karosel Instagram untuk ' + fix.name + ' minggu ini dong' : 'Ide karosel Instagram yang cocok untuk brandku minggu ini dong', ''],
+      ['Gimana menurutmu desain ini? Apa yang perlu diperbaiki?', 'last'],
+      ['Caption & hashtag sandal yang lagi efektif di TikTok sekarang?', '']
+    ];
+    box.innerHTML = '<small class="muted">Contoh pertanyaan:</small>' + chips.map((c, i) => '<button type="button" class="chip-q" data-q="' + i + '">' + esc(c[0]) + (c[1] ? ' <small>(lampirkan hasil terakhir)</small>' : '') + '</button>').join('');
+    box.onclick = async (e) => {
+      const q = e.target.closest('[data-q]'); if (!q) return;
+      const c = chips[+q.dataset.q];
+      if (c[1] === 'last') {
+        const last = (await dbAll()).find((it) => it.kind === 'image');
+        if (!last) { toast('Belum ada hasil gambar di galeri'); return; }
+        await chatAttach(last.blob);
+      }
+      $('#chatIn').value = c[0]; chatSend();
+    };
+  }
+  function renderChat() {
+    const list = $('#chatList');
+    list.innerHTML = chatMsgs.length ? chatMsgs.map(chatBubble).join('') : '<div class="chat-empty">Halo! Aku sudah baca profil brand, katalog produk, dan daftar hasil desainmu. Mau ngobrolin apa hari ini? Tren, ide konten, atau minta pendapat soal desain?</div>';
+    chatQuickChips();
+    const co = AI.chatOpt();
+    $('#c_first').value = co.first; $('#c_search').value = co.search; $('#c_paid').checked = co.paid;
+    const miss = [];
+    if (!S.keys.geminiFree) miss.push('"Gemini gratis (khusus Tanya AI)"');
+    if (!S.keys.groq) miss.push('"Groq"');
+    $('#chatKeysNote').innerHTML = miss.length ? 'Supaya gratis dan ada cadangan, isi key ' + miss.join(' dan ') + ' di <a href="#settings" data-go="settings">Pengaturan → API key</a>.' : 'Key gratis lengkap: Gemini gratis + Groq (ChatGPT open-source).';
+    if (miss.length === 2) $('#chatSet').open = true;
+    requestAnimationFrame(() => window.scrollTo(0, document.body.scrollHeight));
+  }
+  async function chatAttach(fileOrBlob) {
+    try {
+      const big = await prepPhoto(fileOrBlob, 1024), small = await prepPhoto(fileOrBlob, 240);
+      chatImg = { dataUrl: big.dataUrl, thumb: small.dataUrl };
+      $('#chatAtt').hidden = false;
+      $('#chatAtt').innerHTML = '<img src="' + esc(small.dataUrl) + '" alt=""><span>Foto terlampir</span><button type="button" class="btn ghost sm" id="chatAttX">Hapus</button>';
+      $('#chatAttX').onclick = () => { chatImg = null; $('#chatAtt').hidden = true; };
+    } catch (e) { toast('Foto tidak bisa dibaca'); }
+  }
+  async function chatSend() {
+    const inp = $('#chatIn');
+    const text = inp.value.trim();
+    if (chatBusy || (!text && !chatImg)) return;
+    chatBusy = true; $('#chatSend').disabled = true;
+    const co = AI.chatOpt();
+    const search = co.search === 'always' || (co.search === 'auto' && SEARCH_RE.test(text));
+    const img = chatImg; chatImg = null; $('#chatAtt').hidden = true;
+    const um = { role: 'user', text: text || 'Gimana menurutmu foto ini?', t: Date.now() };
+    if (img) { um.thumb = img.thumb; um.hadImg = true; }
+    chatMsgs.push(um); chatStore(chatMsgs);
+    inp.value = ''; inp.style.height = '';
+    renderChat();
+    const wait = document.createElement('div'); wait.className = 'msg ai wait';
+    wait.innerHTML = '<span class="spin"></span> <span>' + (search ? 'Mencari di internet…' : 'Berpikir…') + '</span>';
+    $('#chatList').appendChild(wait); window.scrollTo(0, document.body.scrollHeight);
+    try {
+      const system = CHAT_RULES + '\n\n' + await chatContext();
+      // 20 pesan terakhir saja; foto hanya dikirim untuk pesan yang baru ini.
+      const hist = chatMsgs.filter((m) => !m.err).slice(-20).map((m) => ({ role: m.role, text: (m.hadImg && m !== um ? '[melampirkan foto] ' : '') + m.text }));
+      if (img) hist[hist.length - 1].images = [img.dataUrl];
+      const out = await AI.chat({ system, messages: hist, search }, (name) => { wait.lastChild.textContent = name + (search ? ' sedang mencari…' : ' sedang menjawab…'); });
+      let txt = out.text;
+      if (search && !out.searched) txt += '\n\n*Catatan: pencarian internet sedang tidak tersedia (kuota gratis habis), jadi jawaban ini dari pengetahuan umum AI dan bisa sudah tidak terbaru.*';
+      chatMsgs.push({ role: 'assistant', text: txt, sources: out.sources || [], provider: out.provider + (out.model ? ' (' + out.model.replace(/^openai\//, '') + ')' : ''), searched: !!out.searched, paid: out.paid, t: Date.now() });
+    } catch (e) {
+      chatMsgs.push({ role: 'assistant', err: true, text: 'Maaf, belum bisa menjawab: ' + e.message, t: Date.now() });
+    }
+    chatStore(chatMsgs); chatBusy = false; $('#chatSend').disabled = false;
+    renderChat();
+  }
+  function bindChat() {
+    $('#chatForm').onsubmit = (e) => { e.preventDefault(); chatSend(); };
+    const inp = $('#chatIn');
+    inp.addEventListener('input', () => { inp.style.height = ''; inp.style.height = Math.min(160, inp.scrollHeight) + 'px'; });
+    $('#chatFile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) chatAttach(f); };
+    const setOpt = (k, v) => { const o = AI.chatOpt(); o[k] = v; AI.saveChatOpt(o); toast('Tersimpan'); };
+    $('#c_first').onchange = (e) => setOpt('first', e.target.value);
+    $('#c_search').onchange = (e) => setOpt('search', e.target.value);
+    $('#c_paid').onchange = (e) => setOpt('paid', e.target.checked);
+    let arm = false;
+    $('#chatNew').onclick = () => {
+      if (!chatMsgs.length) return;
+      if (!arm) { arm = true; $('#chatNew').textContent = 'Ketuk lagi untuk hapus'; setTimeout(() => { arm = false; $('#chatNew').textContent = 'Obrolan baru'; }, 3000); return; }
+      arm = false; $('#chatNew').textContent = 'Obrolan baru';
+      chatMsgs = []; chatStore(chatMsgs); renderChat();
+    };
+    $('#vAsk').onclick = async () => {
+      if (!viewing || viewing.kind !== 'image') { toast('Hanya untuk gambar'); return; }
+      const blob = viewing.blob; $('#vClose').onclick(); go('chat');
+      await chatAttach(blob);
+      if (!$('#chatIn').value) $('#chatIn').value = 'Gimana menurutmu desain ini? Apa yang perlu diperbaiki?';
+      $('#chatIn').focus();
+    };
+  }
+
   /* ---------- Backup & pulihkan ----------
      iPhone tidak mengizinkan app web menulis file sendiri di latar belakang.
      Jadi file backup disiapkan dulu, lalu satu ketukan membuka lembar Bagikan → Simpan ke File. */
@@ -1375,7 +1563,7 @@
   async function prepareBackup() {
     const st = bkState();
     const ls = {};
-    ['kd_settings', 'kd_brand', 'kd_budget', 'kd_lastprod', 'kd_qc', 'kd_tidy'].forEach((k) => { const v = localStorage.getItem(k); if (v) ls[k] = v; });
+    ['kd_settings', 'kd_brand', 'kd_budget', 'kd_lastprod', 'kd_qc', 'kd_tidy', 'kd_chat', 'kd_chatopt'].forEach((k) => { const v = localStorage.getItem(k); if (v) ls[k] = v; });
     if (ls.kd_settings && !st.keys) { try { const o = JSON.parse(ls.kd_settings); o.keys = {}; ls.kd_settings = JSON.stringify(o); } catch (e) {} }
     const items = [];
     if (st.media) for (const it of await dbAll()) items.push({ kind: it.kind, title: it.title, wf: it.wf, created: it.created, data: await blobToDataURL(it.blob) });
@@ -1484,7 +1672,7 @@
 
   /* ---------- Mulai ---------- */
   window.APP = { brand, overlayText, renderSlideshow, toast, cutout };
-  renderHome(); renderKeys(); renderPrefs(); bindBrand(); bindOptions(); bindSaldo(); bindBackup();
+  renderHome(); renderKeys(); renderPrefs(); bindBrand(); bindOptions(); bindSaldo(); bindChat(); bindBackup();
   go(location.hash.slice(1) || 'home');
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => reg.update()).catch(() => {});

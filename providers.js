@@ -572,8 +572,140 @@
     throw new AIError('semua AI untuk ' + LABEL[cap] + ' gagal. Terakhir: ' + (lastErr && lastErr.message) + hint(cap));
   }
 
+  /* ---------- TANYA AI (obrolan) ----------
+     Khusus obrolan, dibuat supaya GRATIS: Gemini memakai key terpisah dari project Google TANPA billing
+     (S.keys.geminiFree), jadi tidak mungkin memotong saldo. Cadangannya model ChatGPT open-source buatan
+     OpenAI (gpt-oss-120b) lewat Groq yang juga gratis. Penyedia berbayar hanya dipakai kalau kamu
+     sendiri mencentang izinnya di layar Tanya AI.
+     Pencarian internet (dicek Des 2026): Gemini tier gratis hanya mengizinkan Google Search di model
+     2.5 Flash / Flash-Lite (bersama maks 500 permintaan/hari, juga dibatasi kuota harian model itu sendiri).
+     Groq punya alat browser_search untuk gpt-oss. */
+  const GEM_SEARCH = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+  const GROQ_CHAT = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
+  function chatOpt() {
+    let o = {};
+    try { o = JSON.parse(localStorage.getItem('kd_chatopt') || '{}'); } catch (e) { o = {}; }
+    return Object.assign({ first: 'gemini', search: 'auto', paid: false }, o);
+  }
+  function saveChatOpt(o) { try { localStorage.setItem('kd_chatopt', JSON.stringify(o)); } catch (e) {} }
+
+  async function gemChat(o, key, models, search, paid) {
+    let last;
+    const contents = o.messages.map((m) => {
+      const parts = [];
+      (m.images || []).forEach((d) => { const p = dataUrlParts(d); parts.push({ inline_data: { mime_type: p.mime, data: p.b64 } }); });
+      parts.push({ text: m.text || '(foto)' });
+      return { role: m.role === 'assistant' ? 'model' : 'user', parts };
+    });
+    for (const model of models) {
+      const body = { contents, system_instruction: { parts: [{ text: o.system }] }, generationConfig: { temperature: 0.8 } };
+      if (search) body.tools = [{ google_search: {} }];
+      try {
+        const r = await http('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
+          method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body)
+        }, 120000);
+        const j = await r.json();
+        if (paid) trackGemini(model, j.usageMetadata, false);
+        const c = j.candidates?.[0] || {};
+        const txt = (c.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('').trim();
+        if (!txt) throw new AIError('jawaban kosong (mungkin terfilter)');
+        const gm = c.groundingMetadata || {};
+        const sources = (gm.groundingChunks || []).map((g) => g.web).filter((w) => w && w.uri).map((w) => ({ title: w.title || w.uri, url: w.uri }));
+        return { text: txt, model, sources, searched: !!(search && (sources.length || (gm.webSearchQueries || []).length)), queries: gm.webSearchQueries || [] };
+      } catch (e) {
+        last = e;
+        if (e.status === 401 || e.status === 403) throw e;
+        if (e.status === 400 && /API key/i.test(e.detail || '')) throw new AIError('API key salah');
+      }
+    }
+    throw last || new AIError('tidak ada model Gemini yang bisa dipakai');
+  }
+
+  // Chat model gaya OpenAI (Groq, OpenAI). Foto hanya dikirim pada pesan terakhir.
+  async function oaChatMulti(url, key, models, o, extra) {
+    let last;
+    const msgs = [{ role: 'system', content: o.system }].concat(o.messages.map((m, i) => {
+      const imgs = i === o.messages.length - 1 ? (m.images || []) : [];
+      if (!imgs.length) return { role: m.role, content: m.text || '(foto)' };
+      return { role: m.role, content: [{ type: 'text', text: m.text || 'Lihat foto ini.' }].concat(imgs.map((d) => ({ type: 'image_url', image_url: { url: d } }))) };
+    }));
+    for (const model of models) {
+      const body = Object.assign({ model, messages: msgs }, extra || {});
+      try {
+        const r = await http(url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key }, body: JSON.stringify(body) }, 120000);
+        const j = await r.json();
+        const msg = j.choices?.[0]?.message || {};
+        let txt = (msg.content || '').trim();
+        if (!txt) throw new AIError('jawaban kosong');
+        // Groq browser_search: daftar sumber ada di executed_tools; tanda kutipan 【…】 di teks dibuang.
+        const sources = [];
+        (msg.executed_tools || []).forEach((t) => {
+          const res = t.search_results?.results || t.search_results || [];
+          (Array.isArray(res) ? res : []).forEach((x) => { if (x && x.url) sources.push({ title: x.title || x.url, url: x.url }); });
+        });
+        txt = txt.replace(/【[^】]*】/g, '');
+        return { text: txt, model, sources, searched: !!(extra && extra.tools && (sources.length || (msg.executed_tools || []).length)) };
+      } catch (e) {
+        last = e;
+        if (e.status === 401 || e.status === 403) throw e;
+      }
+    }
+    throw last;
+  }
+
+  function chatChain(o) {
+    const co = chatOpt();
+    const hasImg = o.messages.some((m) => m.images && m.images.length);
+    const groqModels = hasImg ? GROQ_VISION : GROQ_CHAT;
+    const gem = [], oai = [];
+    if (o.search) {
+      gem.push({ id: 'gemsearch', name: 'Gemini gratis + Google Search', ok: () => !!S.keys.geminiFree, fn: () => gemChat(o, S.keys.geminiFree, GEM_SEARCH, true) });
+      if (!hasImg) oai.push({ id: 'groqsearch', name: 'ChatGPT open-source (gpt-oss) gratis + cari web', ok: () => !!S.keys.groq, fn: () => oaChatMulti('https://api.groq.com/openai/v1/chat/completions', S.keys.groq, GROQ_CHAT, o, { tools: [{ type: 'browser_search' }], tool_choice: 'required', reasoning_effort: 'low' }) });
+    }
+    gem.push({ id: 'gemfree', name: 'Gemini gratis', ok: () => !!S.keys.geminiFree, fn: () => gemChat(o, S.keys.geminiFree, list(S.gem), false) });
+    oai.push({ id: 'groq', name: hasImg ? 'Groq Vision gratis' : 'ChatGPT open-source (gpt-oss) gratis', ok: () => !!S.keys.groq, fn: () => oaChatMulti('https://api.groq.com/openai/v1/chat/completions', S.keys.groq, groqModels, o, hasImg ? null : { reasoning_effort: 'low' }) });
+    // Kalau sama-sama gagal mencari, gabungkan: semua yang mencari dulu, baru yang tanpa cari.
+    const a = co.first === 'openai' ? oai : gem, b = co.first === 'openai' ? gem : oai;
+    const chain = a.filter((p) => /search/.test(p.id)).concat(b.filter((p) => /search/.test(p.id)), a.filter((p) => !/search/.test(p.id)), b.filter((p) => !/search/.test(p.id)));
+    if (co.paid) {
+      if (o.search) chain.push({ id: 'gempaidsearch', name: 'Gemini berbayar + Google Search', paid: true, ok: () => !!S.keys.gemini && S.keys.gemini !== S.keys.geminiFree, fn: () => gemChat(o, S.keys.gemini, list(S.gem), true, true) });
+      chain.push({ id: 'openai', name: 'ChatGPT (OpenAI, berbayar)', paid: true, ok: () => !!S.keys.openai, fn: () => oaChatMulti('https://api.openai.com/v1/chat/completions', S.keys.openai, list(S.oai), o) });
+      chain.push({ id: 'gempaid', name: 'Gemini berbayar', paid: true, ok: () => !!S.keys.gemini && S.keys.gemini !== S.keys.geminiFree, fn: () => gemChat(o, S.keys.gemini, list(S.gem), false, true) });
+    }
+    return chain;
+  }
+
+  // o = { system, messages: [{role:'user'|'assistant', text, images?}], search: bool }
+  async function chat(o, log) {
+    log = log || (() => {});
+    const all = chatChain(o).filter((p) => p.ok());
+    if (!all.length) throw new AIError('belum ada AI gratis untuk Tanya AI. Isi key "Gemini gratis" atau "Groq" di Pengaturan.', { none: true });
+    const now = Date.now();
+    const chain = all.filter((p) => !(coolUntil('chat', p) > now));
+    if (!chain.length) {
+      const mins = Math.ceil((Math.min(...all.map((p) => coolUntil('chat', p))) - now) / 60000);
+      throw new AIError('kuota gratis semua AI obrolan sedang habis. Coba lagi sekitar ' + mins + ' menit lagi.');
+    }
+    let lastErr; const tried = [];
+    for (const p of chain) {
+      log(p.name);
+      try {
+        const out = await p.fn();
+        return Object.assign(out, { provider: p.name, providerId: p.id, paid: !!p.paid, fellBack: tried, searched: /search/.test(p.id) });
+      } catch (e) {
+        lastErr = e; tried.push(p.name + ': ' + e.message);
+        if (e.status === 429 || e.status === 402) setCool('chat', p, e);
+      }
+    }
+    throw new AIError('semua AI obrolan gagal. Terakhir: ' + (lastErr && lastErr.message));
+  }
+
   /* ---------- TES KEY ---------- */
   const TESTS = {
+    geminiFree: async () => {
+      // Tes sungguhan (bukan hanya daftar model) supaya ketahuan kalau key salah atau project-nya tidak punya kuota gratis.
+      await gemChat({ system: 'Jawab singkat.', messages: [{ role: 'user', text: 'Jawab: ok' }] }, S.keys.geminiFree, list(S.gem), false);
+    },
     gemini: async () => {
       const r = await http('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': S.keys.gemini } }, 20000);
       // Deteksi otomatis nama model gambar Gemini yang tersedia untuk key ini.
@@ -594,5 +726,5 @@
     hf: async () => { await http('https://huggingface.co/api/whoami-v2', { headers: { authorization: 'Bearer ' + S.keys.hf } }, 20000); }
   };
 
-  window.AI = { videoReadIDR, PRICE_DATE, http, DEFAULT_GEMIMG_PRO, unitCost, veoCostIDR, veoPrice, DEFAULT_VEO, budget, saveBudget, S, save, run, parseJSON, TESTS, CHAINS, DEFAULT_GEM, DEFAULT_GROQ, DEFAULT_GEMIMG, DEFAULT_OAI, DEFAULT_CLAUDE, AIError };
+  window.AI = { chat, chatOpt, saveChatOpt, videoReadIDR, PRICE_DATE, http, DEFAULT_GEMIMG_PRO, unitCost, veoCostIDR, veoPrice, DEFAULT_VEO, budget, saveBudget, S, save, run, parseJSON, TESTS, CHAINS, DEFAULT_GEM, DEFAULT_GROQ, DEFAULT_GEMIMG, DEFAULT_OAI, DEFAULT_CLAUDE, AIError };
 })();
