@@ -10,6 +10,14 @@ Web app (PWA) yang bisa dipasang di layar utama iPhone. Isinya 4 workflow (promp
 ## Foto produk master (menu paling atas, tab Master)
 Tiap produk disimpan sekali: nama, deskripsi bentuk yang terkunci (bisa diisi otomatis oleh AI), dan varian warna. Tiap varian punya slot foto per sisi (depan, belakang, kanan, kiri, atas, bawah, serong opsional). Foto yang diambil dirapikan AI jadi foto studio background putih tanpa mengubah produk; kalau kurang pas bisa diulangi, atau pakai foto asli. Setelah semua beres, varian ditandai **Fix**. Hanya varian Fix yang muncul di semua workflow, dan deskripsi terkuncinya selalu ikut dikirim ke AI. Data di IndexedDB (`kangdesign`, tabel `products`) dan selalu ikut di file backup.
 
+## Tanya AI (gratis)
+Tab obrolan untuk sharing ide: AI membaca profil brand, katalog produk (varian, status Fix), dan daftar hasil desainmu, jadi sarannya spesifik ke produkmu. Untuk pertanyaan tren (kata seperti "tren", "viral", "terbaru", "TikTok"), AI otomatis mencari di internet dan menampilkan sumbernya. Bisa melampirkan foto, atau dari Hasil tekan "Tanya AI soal ini" untuk minta pendapat soal desain. Riwayat tersimpan di HP dan ikut backup.
+
+Supaya gratis, Tanya AI tidak memakai key Gemini berbayar:
+1. **Gemini gratis** — key terpisah dari project Google baru tanpa billing (Pengaturan → "Gemini gratis (khusus Tanya AI)"). Pencarian Google di tier gratis hanya ada di gemini-2.5-flash / flash-lite (dicek Des 2026).
+2. **ChatGPT open-source (gpt-oss-120b) lewat Groq** — model buatan OpenAI, gratis, dengan pencarian web. API ChatGPT asli (OpenAI) tidak punya tier gratis permanen.
+3. Gemini/ChatGPT berbayar hanya dipakai kalau kamu centang izinnya di Pengaturan obrolan.
+
 ## Tempel produk asli
 Workflow yang menjamin produk 100% sama: AI hanya membuat latar kosong, lalu potongan foto produk asli ditempel di atasnya dan diatur di HP (ukuran, posisi, bayangan, kecerahan). Potongan dibuat di HP tanpa AI (tombol ✂ di foto master katalog, atau otomatis saat workflow jalan). Paling rapi dengan foto background polos yang kontras dengan produk.
 
