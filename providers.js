@@ -598,8 +598,9 @@
       return { role: m.role === 'assistant' ? 'model' : 'user', parts };
     });
     for (const model of models) {
-      const body = { contents, system_instruction: { parts: [{ text: o.system }] }, generationConfig: { temperature: 0.8 } };
-      if (search) body.tools = [{ google_search: {} }];
+      const body = { contents, system_instruction: { parts: [{ text: o.system }] }, generationConfig: { temperature: o.temperature != null ? o.temperature : 0.8 } };
+      // o.urls: AI boleh membuka link yang ada di pesan (alat url_context), misalnya halaman toko Tokopedia kompetitor.
+      if (search) body.tools = [{ google_search: {} }].concat(o.urls ? [{ url_context: {} }] : []);
       try {
         const r = await http('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
           method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body)
@@ -611,7 +612,10 @@
         if (!txt) throw new AIError('jawaban kosong (mungkin terfilter)');
         const gm = c.groundingMetadata || {};
         const sources = (gm.groundingChunks || []).map((g) => g.web).filter((w) => w && w.uri).map((w) => ({ title: w.title || w.uri, url: w.uri }));
-        return { text: txt, model, sources, searched: !!(search && (sources.length || (gm.webSearchQueries || []).length)), queries: gm.webSearchQueries || [] };
+        // Hasil membuka link: mana yang berhasil dibaca, mana yang gagal (diblokir, butuh login, dll.).
+        const um = (c.urlContextMetadata || c.url_context_metadata || {});
+        const opened = (um.urlMetadata || um.url_metadata || []).map((u) => ({ url: u.retrievedUrl || u.retrieved_url, ok: /SUCCESS/.test(u.urlRetrievalStatus || u.url_retrieval_status || '') })).filter((u) => u.url);
+        return { text: txt, model, sources, opened, searched: !!(search && (sources.length || opened.length || (gm.webSearchQueries || []).length)), queries: gm.webSearchQueries || [] };
       } catch (e) {
         last = e;
         if (e.status === 401 || e.status === 403) throw e;
@@ -630,7 +634,7 @@
       return { role: m.role, content: [{ type: 'text', text: m.text || 'Lihat foto ini.' }].concat(imgs.map((d) => ({ type: 'image_url', image_url: { url: d } }))) };
     }));
     for (const model of models) {
-      const body = Object.assign({ model, messages: msgs }, extra || {});
+      const body = Object.assign({ model, messages: msgs }, o.temperature != null ? { temperature: o.temperature } : {}, extra || {});
       try {
         const r = await http(url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key }, body: JSON.stringify(body) }, 120000);
         const j = await r.json();
@@ -659,7 +663,7 @@
     const groqModels = hasImg ? GROQ_VISION : GROQ_CHAT;
     const gem = [], oai = [];
     if (o.search) {
-      gem.push({ id: 'gemsearch', name: 'Gemini gratis + Google Search', ok: () => !!S.keys.geminiFree, fn: () => gemChat(o, S.keys.geminiFree, GEM_SEARCH, true) });
+      gem.push({ id: 'gemsearch', name: 'Gemini gratis + Google Search' + (o.urls ? ' + buka link' : ''), ok: () => !!S.keys.geminiFree, fn: () => gemChat(o, S.keys.geminiFree, GEM_SEARCH, true) });
       if (!hasImg) oai.push({ id: 'groqsearch', name: 'ChatGPT open-source (gpt-oss) gratis + cari web', ok: () => !!S.keys.groq, fn: () => oaChatMulti('https://api.groq.com/openai/v1/chat/completions', S.keys.groq, GROQ_CHAT, o, { tools: [{ type: 'browser_search' }], tool_choice: 'required', reasoning_effort: 'low' }) });
     }
     gem.push({ id: 'gemfree', name: 'Gemini gratis', ok: () => !!S.keys.geminiFree, fn: () => gemChat(o, S.keys.geminiFree, list(S.gem), false) });
@@ -675,7 +679,7 @@
     return chain;
   }
 
-  // o = { system, messages: [{role:'user'|'assistant', text, images?}], search: bool }
+  // o = { system, messages: [{role:'user'|'assistant', text, images?}], search: bool, urls?: bool, temperature?: number }
   async function chat(o, log) {
     log = log || (() => {});
     const all = chatChain(o).filter((p) => p.ok());

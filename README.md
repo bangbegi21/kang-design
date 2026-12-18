@@ -18,6 +18,12 @@ Supaya gratis, Tanya AI tidak memakai key Gemini berbayar:
 2. **ChatGPT open-source (gpt-oss-120b) lewat Groq** — model buatan OpenAI, gratis, dengan pencarian web. API ChatGPT asli (OpenAI) tidak punya tier gratis permanen.
 3. Gemini/ChatGPT berbayar hanya dipakai kalau kamu centang izinnya di Pengaturan obrolan.
 
+## Cek perkembangan kompetitor (di Tanya AI)
+Tombol **📈 Cek perkembangan kompetitor** di atas kolom ketik Tanya AI. Sekali ketuk, AI membuka halaman toko resmi kompetitor di Tokopedia (alat *URL context* Gemini + Google Search), mengambil angka yang benar-benar terlihat (rating, jumlah rating, total terjual, harga & produk anak terlaris, model baru, promo, video), lalu membandingkannya dengan cek sebelumnya: ringkasan perubahan, per toko dengan tanda naik/turun, 3 aksi untuk brandmu, dan link yang gagal dibuka. Angka yang tidak terbaca ditulis "tidak terbaca", bukan ditebak.
+- Daftar bawaan: Saoki, Kurva Footwear, Boehajj. Ubah lewat tombol **Atur** (satu baris: `Nama | link Tokopedia | link Shopee | link TikTok`).
+- Tiap hasil cek disimpan sebagai catatan (`kd_comphist`, maks 30, ikut backup). Catatan pertama = audit manual 18 Des 2026. Toko yang gagal dibaca memakai catatan lamanya.
+- Shopee & TikTok ikut dicoba tapi biasanya menolak dibuka AI. Gratis lewat key "Gemini gratis"; cadangan Groq hanya bisa lewat pencarian web.
+
 ## Tempel produk asli
 Workflow yang menjamin produk 100% sama: AI hanya membuat latar kosong, lalu potongan foto produk asli ditempel di atasnya dan diatur di HP (ukuran, posisi, bayangan, kecerahan). Potongan dibuat di HP tanpa AI (tombol ✂ di foto master katalog, atau otomatis saat workflow jalan). Paling rapi dengan foto background polos yang kontras dengan produk.
 

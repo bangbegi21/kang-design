@@ -238,3 +238,7 @@ label.tidy input{width:22px;height:22px;flex:none}
 .chat-att{display:flex;align-items:center;gap:10px;margin-bottom:8px;font-size:14px}
 .chat-att img{width:48px;height:48px;object-fit:cover;border-radius:10px}
 .chat-att span{flex:1}
+.chat-tools{display:flex;gap:8px;margin-bottom:8px}
+.chat-tools #compBtn{flex:1;justify-content:center}
+.comp-panel{border:2px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:8px;font-size:14px;max-height:50vh;overflow:auto}
+.comp-panel textarea{width:100%;font-size:13px}
