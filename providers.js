@@ -671,6 +671,9 @@
     // Kalau sama-sama gagal mencari, gabungkan: semua yang mencari dulu, baru yang tanpa cari.
     const a = co.first === 'openai' ? oai : gem, b = co.first === 'openai' ? gem : oai;
     const chain = a.filter((p) => /search/.test(p.id)).concat(b.filter((p) => /search/.test(p.id)), a.filter((p) => !/search/.test(p.id)), b.filter((p) => !/search/.test(p.id)));
+    // o.freeOnly (cek kompetitor): tidak pernah memakai AI berbayar, dan key "Gemini gratis" yang sama
+    // dengan key Gemini berbayar ditolak, karena project-nya punya billing dan pemakaiannya akan ditagih.
+    if (o.freeOnly) return chain.filter((p) => !/^gem/.test(p.id) || S.keys.geminiFree !== S.keys.gemini);
     if (co.paid) {
       if (o.search) chain.push({ id: 'gempaidsearch', name: 'Gemini berbayar + Google Search', paid: true, ok: () => !!S.keys.gemini && S.keys.gemini !== S.keys.geminiFree, fn: () => gemChat(o, S.keys.gemini, list(S.gem), true, true) });
       chain.push({ id: 'openai', name: 'ChatGPT (OpenAI, berbayar)', paid: true, ok: () => !!S.keys.openai, fn: () => oaChatMulti('https://api.openai.com/v1/chat/completions', S.keys.openai, list(S.oai), o) });

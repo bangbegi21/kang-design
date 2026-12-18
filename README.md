@@ -22,7 +22,7 @@ Supaya gratis, Tanya AI tidak memakai key Gemini berbayar:
 Tombol **📈 Cek perkembangan kompetitor** di atas kolom ketik Tanya AI. Sekali ketuk, AI membuka halaman toko resmi kompetitor di Tokopedia (alat *URL context* Gemini + Google Search), mengambil angka yang benar-benar terlihat (rating, jumlah rating, total terjual, harga & produk anak terlaris, model baru, promo, video), lalu membandingkannya dengan cek sebelumnya: ringkasan perubahan, per toko dengan tanda naik/turun, 3 aksi untuk brandmu, dan link yang gagal dibuka. Angka yang tidak terbaca ditulis "tidak terbaca", bukan ditebak.
 - Daftar bawaan: Saoki, Kurva Footwear, Boehajj. Ubah lewat tombol **Atur** (satu baris: `Nama | link Tokopedia | link Shopee | link TikTok`).
 - Tiap hasil cek disimpan sebagai catatan (`kd_comphist`, maks 30, ikut backup). Catatan pertama = audit manual 18 Des 2026. Toko yang gagal dibaca memakai catatan lamanya.
-- Shopee & TikTok ikut dicoba tapi biasanya menolak dibuka AI. Gratis lewat key "Gemini gratis"; cadangan Groq hanya bisa lewat pencarian web.
+- Shopee & TikTok ikut dicoba tapi biasanya menolak dibuka AI. Selalu gratis: hanya memakai key "Gemini gratis" (project tanpa billing) dan cadangan Groq (lewat pencarian web saja). Tidak pernah memakai key berbayar, meskipun izin AI berbayar di Tanya AI dicentang. Kalau key gratis kosong atau sama dengan key berbayar, app menampilkan pesan.
 
 ## Tempel produk asli
 Workflow yang menjamin produk 100% sama: AI hanya membuat latar kosong, lalu potongan foto produk asli ditempel di atasnya dan diatur di HP (ukuran, posisi, bayangan, kecerahan). Potongan dibuat di HP tanpa AI (tombol ✂ di foto master katalog, atau otomatis saat workflow jalan). Paling rapi dengan foto background polos yang kontras dengan produk.

@@ -1520,7 +1520,7 @@
       const hist = chatMsgs.filter((m) => !m.err).slice(-20).map((m) => ({ role: m.role, text: (m.hadImg && m !== um ? '[melampirkan foto] ' : '') + m.text }));
       if (img) hist[hist.length - 1].images = [img.dataUrl];
       if (job) hist[hist.length - 1].text = job.prompt;
-      const out = await AI.chat({ system, messages: hist, search, urls: !!(job && job.urls), temperature: job ? job.temperature : undefined }, (name) => { wait.lastChild.textContent = name + (search ? ' sedang mencari…' : ' sedang menjawab…'); });
+      const out = await AI.chat({ system, messages: hist, search, urls: !!(job && job.urls), freeOnly: !!(job && job.freeOnly), temperature: job ? job.temperature : undefined }, (name) => { wait.lastChild.textContent = name + (search ? ' sedang mencari…' : ' sedang menjawab…'); });
       let txt = job && job.after ? job.after(out) : out.text;
       if (search && !out.searched) txt += '\n\n*Catatan: pencarian internet sedang tidak tersedia (kuota gratis habis), jadi jawaban ini dari pengetahuan umum AI dan bisa sudah tidak terbaru.*';
       chatMsgs.push({ role: 'assistant', text: txt, sources: out.sources || [], provider: out.provider + (out.model ? ' (' + out.model.replace(/^openai\//, '') + ')' : ''), searched: !!out.searched, paid: out.paid, t: Date.now() });
@@ -1587,9 +1587,15 @@
     if (chatBusy) return;
     const list = compList();
     const hist = compHist(), prev = hist[hist.length - 1];
+    // Cek kompetitor selalu gratis: hanya key "Gemini gratis" (project tanpa billing) dan Groq.
+    const gemFree = S.keys.geminiFree && S.keys.geminiFree !== S.keys.gemini;
+    if (!gemFree && !S.keys.groq) {
+      chatMsgs.push({ role: 'assistant', err: true, text: (S.keys.geminiFree ? 'Key "Gemini gratis" kamu sama dengan key Gemini berbayar, jadi pemakaiannya akan ditagih.' : 'Cek kompetitor hanya memakai AI gratis, dan key gratisnya belum diisi.') + ' Isi key **Gemini gratis (khusus Tanya AI)** dari project Google baru tanpa billing di Pengaturan → API key. Supaya tidak ada biaya, cek kompetitor tidak pernah memakai key berbayar.', t: Date.now() });
+      chatStore(chatMsgs); renderChat(); return;
+    }
     chatSend({
       show: 'Cek perkembangan kompetitor: ' + list.map((c) => c.name).join(', '),
-      prompt: compPrompt(list, prev), search: true, urls: true, temperature: 0.2,
+      prompt: compPrompt(list, prev), search: true, urls: true, freeOnly: true, temperature: 0.2,
       waitText: 'Membuka toko ' + list.map((c) => c.name).join(', ') + ' di Tokopedia… (bisa 1–2 menit)',
       after: (out) => {
         let txt = out.text;
