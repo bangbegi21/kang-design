@@ -1496,39 +1496,158 @@
       $('#chatAttX').onclick = () => { chatImg = null; $('#chatAtt').hidden = true; };
     } catch (e) { toast('Foto tidak bisa dibaca'); }
   }
-  async function chatSend() {
+  // job (opsional, dari tombol khusus seperti audit kompetitor) = { show, prompt, search, urls, temperature, waitText, after(out) → teks }
+  async function chatSend(job) {
     const inp = $('#chatIn');
-    const text = inp.value.trim();
+    const text = job ? job.show : inp.value.trim();
     if (chatBusy || (!text && !chatImg)) return;
-    chatBusy = true; $('#chatSend').disabled = true;
+    chatBusy = true; $('#chatSend').disabled = true; $('#compBtn').disabled = true;
     const co = AI.chatOpt();
-    const search = co.search === 'always' || (co.search === 'auto' && SEARCH_RE.test(text));
-    const img = chatImg; chatImg = null; $('#chatAtt').hidden = true;
+    const search = job ? !!job.search : co.search === 'always' || (co.search === 'auto' && SEARCH_RE.test(text));
+    const img = job ? null : chatImg;
+    if (!job) { chatImg = null; $('#chatAtt').hidden = true; }
     const um = { role: 'user', text: text || 'Gimana menurutmu foto ini?', t: Date.now() };
     if (img) { um.thumb = img.thumb; um.hadImg = true; }
     chatMsgs.push(um); chatStore(chatMsgs);
-    inp.value = ''; inp.style.height = '';
+    if (!job) { inp.value = ''; inp.style.height = ''; }
     renderChat();
     const wait = document.createElement('div'); wait.className = 'msg ai wait';
-    wait.innerHTML = '<span class="spin"></span> <span>' + (search ? 'Mencari di internet…' : 'Berpikir…') + '</span>';
+    wait.innerHTML = '<span class="spin"></span> <span>' + (job && job.waitText ? job.waitText : search ? 'Mencari di internet…' : 'Berpikir…') + '</span>';
     $('#chatList').appendChild(wait); window.scrollTo(0, document.body.scrollHeight);
     try {
       const system = CHAT_RULES + '\n\n' + await chatContext();
       // 20 pesan terakhir saja; foto hanya dikirim untuk pesan yang baru ini.
       const hist = chatMsgs.filter((m) => !m.err).slice(-20).map((m) => ({ role: m.role, text: (m.hadImg && m !== um ? '[melampirkan foto] ' : '') + m.text }));
       if (img) hist[hist.length - 1].images = [img.dataUrl];
-      const out = await AI.chat({ system, messages: hist, search }, (name) => { wait.lastChild.textContent = name + (search ? ' sedang mencari…' : ' sedang menjawab…'); });
-      let txt = out.text;
+      if (job) hist[hist.length - 1].text = job.prompt;
+      const out = await AI.chat({ system, messages: hist, search, urls: !!(job && job.urls), freeOnly: !!(job && job.freeOnly), temperature: job ? job.temperature : undefined }, (name) => { wait.lastChild.textContent = name + (search ? ' sedang mencari…' : ' sedang menjawab…'); });
+      let txt = job && job.after ? job.after(out) : out.text;
       if (search && !out.searched) txt += '\n\n*Catatan: pencarian internet sedang tidak tersedia (kuota gratis habis), jadi jawaban ini dari pengetahuan umum AI dan bisa sudah tidak terbaru.*';
       chatMsgs.push({ role: 'assistant', text: txt, sources: out.sources || [], provider: out.provider + (out.model ? ' (' + out.model.replace(/^openai\//, '') + ')' : ''), searched: !!out.searched, paid: out.paid, t: Date.now() });
     } catch (e) {
       chatMsgs.push({ role: 'assistant', err: true, text: 'Maaf, belum bisa menjawab: ' + e.message, t: Date.now() });
     }
-    chatStore(chatMsgs); chatBusy = false; $('#chatSend').disabled = false;
+    chatStore(chatMsgs); chatBusy = false; $('#chatSend').disabled = false; $('#compBtn').disabled = false;
     renderChat();
+  }
+
+  /* ---------- Cek perkembangan kompetitor ----------
+     Satu tombol di Tanya AI: AI membuka halaman toko resmi kompetitor di Tokopedia (alat url_context Gemini,
+     ditambah Google Search), mengambil angka yang benar-benar terlihat, lalu membandingkannya dengan
+     catatan cek sebelumnya. Tiap hasil cek disimpan sebagai "catatan" (localStorage kd_comphist) supaya
+     cek berikutnya bisa bilang apa yang naik/turun. Catatan pertama = audit manual 18 Des 2026.
+     Link Shopee & TikTok ikut dicoba, tapi biasanya ditolak situsnya (butuh login/JavaScript). */
+  const COMP_KEY = 'kd_comp', COMP_HIST = 'kd_comphist';
+  const COMP_DEFAULT = [
+    { name: 'Saoki', toped: 'https://www.tokopedia.com/saoki', shopee: 'https://s.shopee.co.id/907d3snDXS', tiktok: 'https://vt.tiktok.com/ZS9ayJWTxrTsa-P237K/' },
+    { name: 'Kurva Footwear', toped: 'https://www.tokopedia.com/kurvafootwear', shopee: 'https://s.shopee.co.id/BWEXgieHG', tiktok: 'https://vt.tiktok.com/ZS9ayeR137jyF-3IbPb/' },
+    { name: 'Boehajj', toped: 'https://www.tokopedia.com/boehajj', shopee: 'https://s.shopee.co.id/3LTGJav2Yk', tiktok: 'https://vt.tiktok.com/ZS9ayekmceFWe-nymKR/' }
+  ];
+  const COMP_BASE = { date: '2026-12-18', src: 'audit awal (manual)', shops: [
+    { name: 'Saoki', rating: '4.9', rating_count: '1.265', total_sold: '19rb (mayoritas sandal dewasa)', kids_price: 'Rp198.000–235.000 (coret Rp250.000–470.000)', top_kids: 'Arcil Black 500+, model anak lain 6–60', kids_models: 'Arcil, Locil, Khancil, Primcil (hitam/putih/coklat)', promo: 'harga coret, Pakai Bonus, Hemat s.d 8%, GoPayLater cicil 0%', video: 'ada di 2 SKU Arcil' },
+    { name: 'Kurva Footwear', rating: '4.9', rating_count: '405', total_sold: '3.726', kids_price: 'Rp132.000 (coret Rp220.000, -40%)', top_kids: 'LEONS Moss Grey 1rb+, Full Black 750+, Navy 250+, Black Grey 100+, Tan 100+', kids_models: 'LEONS, ARLOT', promo: 'coret 40%, Bisa COD', video: 'tidak terlihat' },
+    { name: 'Boehajj', rating: '4.9', rating_count: '1.491', total_sold: '9.758', kids_price: 'Rp179.000–217.000 (coret Rp299.000–349.000)', top_kids: 'Nobu Tan clogs 500+, Nobu Black 250+, Aoki Black 100+, Gia Brown 100+', kids_models: 'Aoki, Kato, Nobu, Luca, Saint, Kai, Gia, boots', promo: 'coret 30–40%', video: 'tidak terlihat' }
+  ] };
+  const compList = () => { try { const v = JSON.parse(localStorage.getItem(COMP_KEY) || 'null'); return Array.isArray(v) && v.length ? v : COMP_DEFAULT; } catch (e) { return COMP_DEFAULT; } };
+  const compHist = () => { try { const v = JSON.parse(localStorage.getItem(COMP_HIST) || 'null'); return Array.isArray(v) && v.length ? v : [COMP_BASE]; } catch (e) { return [COMP_BASE]; } };
+  function compHistAdd(snap) {
+    const h = compHist(); h.push(snap);
+    try { localStorage.setItem(COMP_HIST, JSON.stringify(h.slice(-30))); } catch (e) {}
+  }
+  const shortName = (s) => String(s || '').toLowerCase().replace(/footwear|official|store|\.id/g, '').replace(/[^a-z0-9]/g, '');
+  function compPrompt(list, prev) {
+    const today = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+    const L = [];
+    L.push('TUGAS: cek perkembangan kompetitor hari ini (' + today + ') berdasarkan DATA ASLI dari toko resmi mereka di Tokopedia (satu sistem dengan TikTok Shop).');
+    L.push('Buka setiap link di bawah dengan alat baca URL. Kalau halaman toko kurang lengkap, cari juga di Google (misalnya "site:tokopedia.com <nama toko> sandal anak") dan buka halaman produk anak yang ketemu.');
+    L.push('');
+    list.forEach((c) => {
+      const t = (c.toped || '').replace(/\/+$/, '');
+      L.push('- ' + c.name + ': ' + [t, t && t + '/product', t && t + '/review', c.shopee, c.tiktok].filter(Boolean).join(' , '));
+    });
+    L.push('');
+    L.push('Fokus produk ANAK (sandal/sepatu anak). Ambil: rating toko & jumlah rating, total terjual toko, harga jual produk anak (dan harga coret), produk anak terlaris + label terjualnya (mis. "500+"), model anak baru, promo/voucher yang terlihat, ada tidaknya video produk.');
+    L.push('ATURAN KEJUJURAN: tulis hanya angka yang benar-benar terbaca dari halaman/sumber. Kalau tidak terbaca, tulis "tidak terbaca". Jangan menebak atau mengarang angka, nama produk, atau promo. Link Shopee & TikTok sering ditolak; kalau gagal, sebutkan saja.');
+    L.push('');
+    if (prev) {
+      L.push('DATA CEK SEBELUMNYA (' + prev.date + (prev.src ? ', ' + prev.src : '') + '):');
+      L.push(JSON.stringify(prev.shops));
+      L.push('Bandingkan data hari ini dengan data sebelumnya: sebut apa yang naik, turun, tetap, baru muncul, atau hilang, lengkap dengan angka lama → angka baru.');
+    } else L.push('Belum ada data cek sebelumnya; ini jadi data awal.');
+    L.push('');
+    L.push('FORMAT JAWABAN (bahasa Indonesia santai, tanpa tabel):');
+    L.push('**Ringkasan perubahan** (maks 4 poin paling penting sejak cek sebelumnya)');
+    L.push('Lalu satu bagian per toko (judul = nama toko): angka hari ini, dan tanda ⬆️ ⬇️ ➖ 🆕 untuk perubahannya.');
+    L.push('**Artinya untuk brandku**: 3 aksi konkret minggu ini, sebut nama produk/varian di katalogku yang cocok.');
+    L.push('**Yang belum bisa dicek**: link/data yang gagal dibuka.');
+    L.push('PALING AKHIR, tambahkan blok ```json berisi data hari ini dengan bentuk persis: {"shops":[{"name":"","rating":"","rating_count":"","total_sold":"","kids_price":"","top_kids":"","kids_models":"","promo":"","video":""}]} satu objek per toko, nilai berupa teks, isi "tidak terbaca" kalau tidak ada datanya. Blok ini untuk disimpan app, jangan dijelaskan.');
+    return L.join('\n');
+  }
+  function compRun() {
+    if (chatBusy) return;
+    const list = compList();
+    const hist = compHist(), prev = hist[hist.length - 1];
+    // Cek kompetitor selalu gratis: hanya key "Gemini gratis" (project tanpa billing) dan Groq.
+    const gemFree = S.keys.geminiFree && S.keys.geminiFree !== S.keys.gemini;
+    if (!gemFree && !S.keys.groq) {
+      chatMsgs.push({ role: 'assistant', err: true, text: (S.keys.geminiFree ? 'Key "Gemini gratis" kamu sama dengan key Gemini berbayar, jadi pemakaiannya akan ditagih.' : 'Cek kompetitor hanya memakai AI gratis, dan key gratisnya belum diisi.') + ' Isi key **Gemini gratis (khusus Tanya AI)** dari project Google baru tanpa billing di Pengaturan → API key. Supaya tidak ada biaya, cek kompetitor tidak pernah memakai key berbayar.', t: Date.now() });
+      chatStore(chatMsgs); renderChat(); return;
+    }
+    chatSend({
+      show: 'Cek perkembangan kompetitor: ' + list.map((c) => c.name).join(', '),
+      prompt: compPrompt(list, prev), search: true, urls: true, freeOnly: true, temperature: 0.2,
+      waitText: 'Membuka toko ' + list.map((c) => c.name).join(', ') + ' di Tokopedia… (bisa 1–2 menit)',
+      after: (out) => {
+        let txt = out.text;
+        const m = /```(?:json)?\s*(\{[\s\S]*\})\s*```\s*$/i.exec(txt) || /```(?:json)?\s*(\{[\s\S]*?"shops"[\s\S]*\})\s*```/i.exec(txt);
+        let saved = false;
+        if (m) {
+          txt = txt.replace(m[0], '').trim();
+          try {
+            const j = JSON.parse(m[1]);
+            const shops = (j.shops || []).filter((x) => x && x.name);
+            // Simpan hanya kalau ada angka yang benar-benar terbaca, supaya catatan lama tidak tertimpa data kosong.
+            const real = shops.filter((x) => ['rating_count', 'total_sold', 'kids_price', 'top_kids'].some((k) => x[k] && !/tidak terbaca|^-?$/i.test(String(x[k]).trim())));
+            if (real.length) {
+              // Toko yang gagal dibaca hari ini memakai catatan lama, supaya perbandingan berikutnya tetap ada patokannya.
+              const keep = (prev.shops || []).filter((o) => !real.some((x) => shortName(x.name) === shortName(o.name))).map((o) => Object.assign({}, o, { stale: prev.date }));
+              compHistAdd({ date: new Date().toISOString().slice(0, 10), src: out.provider, shops: real.concat(keep) });
+              saved = true;
+            }
+          } catch (e) {}
+        }
+        const bad = (out.opened || []).filter((u) => !u.ok).map((u) => u.url);
+        const okN = (out.opened || []).filter((u) => u.ok).length;
+        if (out.opened && out.opened.length) txt += '\n\n*Link yang berhasil dibuka AI: ' + okN + ' dari ' + out.opened.length + '.' + (bad.length ? ' Gagal: ' + bad.map((u) => u.replace(/^https:\/\/(www\.)?/, '')).join(', ') + '.' : '') + '*';
+        else if (out.searched) txt += '\n\n*Data diambil lewat pencarian web (AI cadangan tidak bisa membuka link toko secara langsung), jadi cek ulang angka pentingnya di Tokopedia.*';
+        txt += saved ? '\n\n*Data hari ini disimpan. Cek berikutnya akan dibandingkan dengan hari ini.*' : '\n\n*Data hari ini tidak disimpan karena angkanya tidak terbaca, jadi cek berikutnya tetap dibandingkan dengan data ' + prev.date + '.*';
+        return txt;
+      }
+    });
+  }
+  function compEditor() {
+    const box = $('#compPanel');
+    if (!box.hidden) { box.hidden = true; return; }
+    const list = compList(), hist = compHist();
+    box.innerHTML = '<p class="muted" style="margin:0 0 6px">Satu baris per kompetitor: <b>Nama | link toko Tokopedia | link Shopee | link TikTok</b>. Link Tokopedia yang paling penting (Shopee & TikTok biasanya menolak dibuka AI).</p>' +
+      '<textarea id="compTxt" rows="5" spellcheck="false">' + esc(list.map((c) => [c.name, c.toped, c.shopee, c.tiktok].map((x) => x || '').join(' | ')).join('\n')) + '</textarea>' +
+      '<div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="btn sm" id="compSave">Simpan</button><button type="button" class="btn ghost sm" id="compReset">Kembalikan bawaan</button></div>' +
+      '<small class="muted" style="display:block;margin-top:8px">Catatan cek tersimpan: ' + hist.slice(-6).reverse().map((h) => esc(new Date(h.date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })) + (/manual/.test(h.src || '') ? ' (audit awal)' : '')).join(', ') + '. Cek berikutnya dibandingkan dengan yang paling baru.</small>';
+    box.hidden = false;
+    $('#compSave').onclick = () => {
+      const rows = $('#compTxt').value.split('\n').map((l) => l.split('|').map((x) => x.trim())).filter((r) => r[0]);
+      if (!rows.length) { toast('Isi minimal satu kompetitor'); return; }
+      const bad = rows.find((r) => r[1] && !/^https:\/\//.test(r[1]));
+      if (bad) { toast('Link ' + bad[0] + ' harus diawali https://'); return; }
+      localStorage.setItem(COMP_KEY, JSON.stringify(rows.map((r) => ({ name: r[0], toped: r[1] || '', shopee: r[2] || '', tiktok: r[3] || '' }))));
+      box.hidden = true; toast('Daftar kompetitor tersimpan');
+    };
+    $('#compReset').onclick = () => { localStorage.removeItem(COMP_KEY); box.hidden = true; compEditor(); toast('Kembali ke Saoki, Kurva, Boehajj'); };
   }
   function bindChat() {
     $('#chatForm').onsubmit = (e) => { e.preventDefault(); chatSend(); };
+    $('#compBtn').onclick = compRun;
+    $('#compSet').onclick = compEditor;
     const inp = $('#chatIn');
     inp.addEventListener('input', () => { inp.style.height = ''; inp.style.height = Math.min(160, inp.scrollHeight) + 'px'; });
     $('#chatFile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) chatAttach(f); };
@@ -1563,7 +1682,7 @@
   async function prepareBackup() {
     const st = bkState();
     const ls = {};
-    ['kd_settings', 'kd_brand', 'kd_budget', 'kd_lastprod', 'kd_qc', 'kd_tidy', 'kd_chat', 'kd_chatopt'].forEach((k) => { const v = localStorage.getItem(k); if (v) ls[k] = v; });
+    ['kd_settings', 'kd_brand', 'kd_budget', 'kd_lastprod', 'kd_qc', 'kd_tidy', 'kd_chat', 'kd_chatopt', 'kd_comp', 'kd_comphist'].forEach((k) => { const v = localStorage.getItem(k); if (v) ls[k] = v; });
     if (ls.kd_settings && !st.keys) { try { const o = JSON.parse(ls.kd_settings); o.keys = {}; ls.kd_settings = JSON.stringify(o); } catch (e) {} }
     const items = [];
     if (st.media) for (const it of await dbAll()) items.push({ kind: it.kind, title: it.title, wf: it.wf, created: it.created, data: await blobToDataURL(it.blob) });

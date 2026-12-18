@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=21">
+<link rel="stylesheet" href="style.css?v=22">
 </head>
 <body>
 <header class="top">
@@ -87,6 +87,11 @@
     <div class="chat-list" id="chatList"></div>
     <div class="chat-quick" id="chatQuick"></div>
     <form class="chat-box" id="chatForm">
+      <div class="comp-panel" id="compPanel" hidden></div>
+      <div class="chat-tools">
+        <button type="button" class="btn ghost sm" id="compBtn">📈 Cek perkembangan kompetitor</button>
+        <button type="button" class="btn ghost sm" id="compSet" aria-label="Atur daftar kompetitor">Atur</button>
+      </div>
       <div class="chat-att" id="chatAtt" hidden></div>
       <div class="chat-row">
         <label class="chat-pic" title="Lampirkan foto"><svg viewBox="0 0 24 24"><path d="M4 7h3l2-3h6l2 3h3v12H4zM12 10a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"/></svg><input type="file" id="chatFile" accept="image/*" hidden></label>
@@ -179,7 +184,7 @@
 
     <h3>Pasang di iPhone</h3>
     <p class="muted">Buka app ini di Safari, ketuk tombol Bagikan, lalu pilih <b>Tambahkan ke Layar Utama</b>.</p>
-    <p class="muted" id="verLine">Versi app: 21 (Tanya AI gratis)</p>
+    <p class="muted" id="verLine">Versi app: 22 (cek perkembangan kompetitor)</p>
     <button class="btn ghost" id="forceUpdate" type="button">Cek & muat versi terbaru</button>
   </section>
 </main>
@@ -206,8 +211,8 @@
 </div>
 <div class="toast" id="toast" hidden></div>
 
-<script src="providers.js?v=21"></script>
-<script src="workflows.js?v=21"></script>
-<script src="app.js?v=21"></script>
+<script src="providers.js?v=22"></script>
+<script src="workflows.js?v=22"></script>
+<script src="app.js?v=22"></script>
 </body>
 </html>
