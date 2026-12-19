@@ -242,3 +242,21 @@ label.tidy input{width:22px;height:22px;flex:none}
 .chat-tools #compBtn{flex:1;justify-content:center}
 .comp-panel{border:2px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:8px;font-size:14px;max-height:50vh;overflow:auto}
 .comp-panel textarea{width:100%;font-size:13px}
+
+/* Laporan rutin */
+.rep-card{display:grid;gap:4px;width:100%;text-align:left;margin:16px 0 0;padding:14px 16px;border:2px solid #181614;border-radius:16px;background:var(--card);color:var(--ink);font:inherit;cursor:pointer}
+.rep-card-h{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.rep-card-h b{font-size:17px}
+.rep-card-t{font-weight:700}
+.rep-card-s{color:var(--muted);font-size:14px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.rep-new{background:var(--red);color:#fff;border-radius:99px;padding:2px 10px;font-size:12px;font-weight:800}
+.rep-list{display:grid;gap:12px;margin:12px 0 24px}
+.rep{border:2px solid var(--line);border-radius:16px;padding:12px 14px}
+.rep[open]{border-color:var(--ink)}
+.rep summary{cursor:pointer;list-style:none;display:grid;gap:2px}
+.rep summary::-webkit-details-marker{display:none}
+.rep summary small{color:var(--muted);font-size:13px}
+.rep-body{margin-top:10px;font-size:15px}
+.rep-body p{margin:0 0 10px}
+.rep-body ul{margin:0 0 10px;padding-left:20px}
+.rep-body a{color:var(--red);word-break:break-word}
