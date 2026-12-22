@@ -805,7 +805,7 @@
         `<label>Warna & detail varian ini<textarea data-vk="color_id" rows="2" placeholder="contoh: tali hitam doff, sol atas hitam, sol bawah abu tua, logo putih"></textarea></label>` +
         `<div class="fixbar">${v.fixed ? '<span class="fixchip">✓ Fix · dipakai semua menu</span><button class="btn ghost" type="button" data-pe="unfix">Buka lagi untuk diulang</button>'
           : `<span class="muted">${have}/6 sisi terisi</span><button class="btn sun" type="button" data-pe="fix">Tandai Fix</button>`}</div>` +
-        (nPh ? `<button class="btn ghost savall" type="button" data-pe="saveall">⬇ Simpan semua foto varian ini ke HP</button>` : '') + `</div>`;
+        (nPh ? `<button class="btn ghost savall" type="button" data-pe="saveall">⬇ Simpan semua foto fix varian ini ke HP</button>` : '') + `</div>`;
     }).join('');
     wrap.querySelectorAll('[data-vi]').forEach((card) => {
       const v = ed.variants[+card.dataset.vi];
@@ -946,10 +946,10 @@
       v.fixed = true; v.fixedAt = Date.now(); renderVars(); autosave(); toast('Varian ' + v.name + ' Fix, siap dipakai semua menu');
     }
     else if (a === 'saveall') {
-      // Backup offline: semua foto yang dipakai (hasil AI kalau dipilih, kalau tidak foto asli) + foto aslinya.
+      // Backup offline: hanya foto fix, satu per sisi (hasil AI, atau foto asli kalau sisi itu memakai foto asli).
       const items = [];
       const base = (ed.name || 'produk') + ' ' + (v.name || 'varian');
-      SIDES.forEach(([k]) => { const sl = v.slots[k]; if (!sl) return; const img = slotImg(sl); items.push({ blob: img, name: base + ' ' + k + (img !== sl.raw ? ' ai' : ' asli') }); if (img !== sl.raw) items.push({ blob: sl.raw, name: base + ' ' + k + ' asli' }); });
+      SIDES.forEach(([k]) => { const img = slotImg(v.slots[k]); if (img) items.push({ blob: img, name: base + ' ' + k }); });
       if (!items.length) { toast('Belum ada foto'); return; }
       await shareMany(items, base);
     }
