@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=24">
+<link rel="stylesheet" href="style.css?v=25">
 </head>
 <body>
 <header class="top">
@@ -35,10 +35,25 @@
       <h1>Desainer AI untuk brand sandalmu</h1>
       <p>Pilih workflow, unggah foto produk, sisanya dikerjakan AI. Kalau satu AI gagal, otomatis pindah ke AI cadangan.</p>
     </div>
+    <button class="rep-card" type="button" id="repCard" data-go="reports" hidden>
+      <div class="rep-card-h"><b>Laporan rutin</b><span class="rep-new" id="repNew" hidden>Baru</span></div>
+      <span class="rep-card-t" id="repCardT"></span>
+      <span class="rep-card-s" id="repCardS"></span>
+    </button>
     <div class="wf-grid" id="wfGrid"></div>
     <div class="note" id="setupNote" hidden>
       <b>Langkah pertama:</b> isi minimal satu API key gratis di <a href="#settings">Pengaturan</a>. Tanpa key, app tetap jalan memakai jalur gratis tanpa daftar, tapi lebih lambat dan ada logo kecil.
     </div>
+  </section>
+
+  <!-- LAPORAN RUTIN -->
+  <section class="view" id="v-reports" hidden>
+    <div class="chat-h">
+      <div><h2>Laporan rutin</h2><p class="muted">Laporan tren pagi (setiap hari ±08:00 WIB) dan pengingat backup (Minggu ±09:00 WIB) dari Claude.</p></div>
+      <button class="btn ghost sm" type="button" id="repRefresh">Muat ulang</button>
+    </div>
+    <small class="muted" id="repMsg"></small>
+    <div class="rep-list" id="repList"></div>
   </section>
 
   <!-- WORKFLOW RUNNER -->
@@ -184,7 +199,7 @@
 
     <h3>Pasang di iPhone</h3>
     <p class="muted">Buka app ini di Safari, ketuk tombol Bagikan, lalu pilih <b>Tambahkan ke Layar Utama</b>.</p>
-    <p class="muted" id="verLine">Versi app: 22 (cek perkembangan kompetitor)</p>
+    <p class="muted" id="verLine">Versi app: 25 (laporan rutin di Beranda)</p>
     <button class="btn ghost" id="forceUpdate" type="button">Cek & muat versi terbaru</button>
   </section>
 </main>
@@ -211,8 +226,8 @@
 </div>
 <div class="toast" id="toast" hidden></div>
 
-<script src="providers.js?v=24"></script>
-<script src="workflows.js?v=24"></script>
-<script src="app.js?v=24"></script>
+<script src="providers.js?v=25"></script>
+<script src="workflows.js?v=25"></script>
+<script src="app.js?v=25"></script>
 </body>
 </html>

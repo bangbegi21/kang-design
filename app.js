@@ -30,15 +30,16 @@
   }
 
   /* ---------- Navigasi ---------- */
-  const VIEWS = ['home', 'run', 'products', 'chat', 'results', 'settings'];
+  const VIEWS = ['home', 'run', 'products', 'chat', 'results', 'settings', 'reports'];
   function go(name) {
     if (!VIEWS.includes(name)) name = 'home';
     VIEWS.forEach((v) => { $('#v-' + v).hidden = v !== name; });
-    document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.go === name || (name === 'run' && b.dataset.go === 'home')));
+    document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.go === name || ((name === 'run' || name === 'reports') && b.dataset.go === 'home')));
     if (name === 'results') renderGallery();
     if (name === 'products') renderProducts();
     if (name === 'chat') renderChat();
-    if (name === 'home') updateSetupNote();
+    if (name === 'home') { updateSetupNote(); loadReports(); }
+    if (name === 'reports') { renderReports(); loadReports(true); }
     window.scrollTo(0, 0);
     if (name !== 'run' && location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
   }
@@ -47,6 +48,68 @@
     if (g) { e.preventDefault(); go(g.dataset.go); }
   });
   window.addEventListener('hashchange', () => go(location.hash.slice(1)));
+
+  /* ---------- Laporan rutin ---------- */
+  // Claude menulis laporan ke file laporan.json di cabang "laporan" repo ini. App membacanya dari GitHub,
+  // menyimpan salinan terakhir untuk dibuka offline, dan menandai laporan yang belum dibaca.
+  const REP_URL = 'https://raw.githubusercontent.com/bangbegi21/kang-design/laporan/laporan.json';
+  let repLoadedAt = 0;
+  function repCache() { try { return JSON.parse(localStorage.getItem('kd_reports') || '{}'); } catch (e) { return {}; } }
+  function repList() { return (repCache().reports || []).slice().sort((a, b) => String(b.date).localeCompare(String(a.date))); }
+  function repInline(t) {
+    return esc(t)
+      .replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g, (m, a, u) => `<a href="${u}" target="_blank" rel="noopener">${a}</a>`)
+      .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+  }
+  function repMd(md) {
+    const out = []; let list = false;
+    String(md || '').split('\n').forEach((ln) => {
+      const t = ln.trim();
+      const li = t.match(/^(?:[•\-*]|\d+\.)\s+(.*)$/);
+      if (li) { if (!list) { out.push('<ul>'); list = true; } out.push('<li>' + repInline(li[1]) + '</li>'); return; }
+      if (list) { out.push('</ul>'); list = false; }
+      if (t) out.push('<p>' + repInline(t.replace(/^#+\s*/, '')) + '</p>');
+    });
+    if (list) out.push('</ul>');
+    return out.join('');
+  }
+  const repFmtDate = (d) => { try { return new Date(d + 'T00:00:00').toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); } catch (e) { return d; } };
+  function renderRepCard() {
+    const list = repList(); const top = list[0];
+    $('#repCard').hidden = !top;
+    if (!top) return;
+    $('#repCardT').textContent = top.title || 'Laporan';
+    $('#repCardS').textContent = repFmtDate(top.date) + ' · ' + String(top.body || '').replace(/[*#\[\]]|\(https?:[^)]*\)/g, '').replace(/\s+/g, ' ').slice(0, 160);
+    $('#repNew').hidden = (localStorage.getItem('kd_rep_seen') || '') >= (top.id || top.date);
+  }
+  function renderReports() {
+    const list = repList();
+    $('#repList').innerHTML = list.length ? list.map((r, i) =>
+      `<details class="rep"${i === 0 ? ' open' : ''}><summary><b>${esc(r.title || 'Laporan')}</b><small>${esc(repFmtDate(r.date))}</small></summary><div class="rep-body">${repMd(r.body)}</div></details>`).join('')
+      : '<p class="muted">Belum ada laporan. Laporan pertama muncul setelah laporan pagi berikutnya.</p>';
+    if (list[0]) { try { localStorage.setItem('kd_rep_seen', list[0].id || list[0].date); } catch (e) {} renderRepCard(); }
+  }
+  async function loadReports(force) {
+    renderRepCard();
+    if (!force && Date.now() - repLoadedAt < 5 * 60 * 1000) return;
+    repLoadedAt = Date.now();
+    const msg = $('#repMsg');
+    try {
+      const r = await fetch(REP_URL + '?t=' + Date.now(), { cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      if (!Array.isArray(j.reports)) throw new Error('format');
+      try { localStorage.setItem('kd_reports', JSON.stringify({ reports: j.reports.slice(-60), fetched: Date.now() })); } catch (e) {}
+      msg.textContent = '';
+    } catch (e) {
+      const f = repCache().fetched;
+      msg.textContent = 'Belum bisa mengambil laporan terbaru' + (f ? ', menampilkan salinan terakhir.' : '.');
+    }
+    renderRepCard();
+    if (!$('#v-reports').hidden) renderReports();
+  }
+  document.addEventListener('click', (e) => { if (e.target.closest('#repRefresh')) loadReports(true); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) loadReports(); });
 
   /* ---------- Ilustrasi kartu workflow ---------- */
   const sandal = (x, y, r, sole, strap) =>
